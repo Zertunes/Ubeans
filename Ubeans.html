@@ -1,0 +1,3573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ubeans - Wave Survival Browser Game</title>
+<link rel="icon" type="image/png" href="icon.png">
+<style>
+    :root {
+        --bg-panel: rgba(15, 23, 42, 0.82);
+        --border-subtle: rgba(255, 255, 255, 0.10);
+        --border-strong: rgba(255, 255, 255, 0.18);
+        --accent: #38bdf8;
+        --accent-warm: #ffd166;
+        --text-primary: #f8fafc;
+        --text-secondary: #94a3b8;
+        --text-dim: #64748b;
+        --slot-bg: rgba(30, 41, 59, 0.6);
+    }
+    body, html {
+        margin: 0; padding: 0; width: 100%; height: 100%;
+        overflow: hidden; background: #0b0f19;
+        user-select: none; font-family: 'Segoe UI', 'Inter', system-ui, sans-serif;
+    }
+    #canvas-container { position: absolute; inset: 0; }
+
+    #hud {
+        position: absolute; inset: 0; pointer-events: none;
+        display: flex; flex-direction: column; justify-content: space-between;
+        padding: 20px; box-sizing: border-box;
+    }
+    .crosshair {
+        position: absolute; top: 50%; left: 50%;
+        width: 20px; height: 20px; transform: translate(-10px, -10px);
+        opacity: 0.9; transition: transform 0.08s ease-out;
+    }
+    .crosshair::before, .crosshair::after {
+        content: ''; position: absolute; background: rgba(255,255,255,0.95);
+        box-shadow: 0 0 3px rgba(0,0,0,0.9);
+    }
+    .crosshair::before { left: 9px; top: 0; width: 2px; height: 20px; }
+    .crosshair::after  { top: 9px; left: 0; height: 2px; width: 20px; }
+    .crosshair.hit::before, .crosshair.hit::after { background: #ff5a5a; }
+    .crosshair.expanded { transform: translate(-10px, -10px) scale(1.5); }
+    body.inv-open .crosshair { display: none; }
+
+    /* ============ WAVE DISPLAY ============ */
+    .wave-display {
+        position: absolute; top: 20px; left: 20px;
+        background: linear-gradient(135deg, rgba(15,23,42,0.92), rgba(30,41,59,0.92));
+        padding: 12px 22px; border-radius: 10px;
+        border: 1px solid rgba(255, 209, 102, 0.35);
+        box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+        text-align: center; backdrop-filter: blur(10px);
+    }
+    .wave-label {
+        font-size: 10px; color: var(--accent-warm); letter-spacing: 3px;
+        font-weight: 800; opacity: 0.75;
+    }
+    .wave-num {
+        font-size: 34px; font-weight: 900; color: var(--accent-warm);
+        text-shadow: 0 0 20px rgba(255, 209, 102, 0.55);
+        line-height: 1; margin-top: 2px;
+    }
+
+    /* ============ IN-GAME VITALS (bottom right) ============ */
+    .vitals-panel {
+        position: absolute; bottom: 100px; right: 20px;
+        display: flex; flex-direction: column; gap: 5px;
+        padding: 12px 14px;
+        background: rgba(15, 23, 42, 0.85);
+        border: 1px solid var(--border-subtle);
+        border-radius: 10px;
+        backdrop-filter: blur(10px);
+        box-shadow: 0 6px 24px rgba(0,0,0,0.4);
+        min-width: 220px;
+    }
+    .vital-row {
+        display: flex; align-items: center; gap: 8px;
+    }
+    .vital-track {
+        flex: 1; height: 11px;
+        background: rgba(255,255,255,0.08);
+        border-radius: 6px; overflow: hidden;
+        box-shadow: inset 0 1px 2px rgba(0,0,0,0.35);
+        border: 1px solid rgba(255,255,255,0.04);
+    }
+    .vital-fill {
+        height: 100%; width: 100%; border-radius: 6px;
+        transition: width 0.25s ease;
+    }
+    .vital-fill.health  { background: linear-gradient(90deg, #dc2626, #f87171); box-shadow: 0 0 8px rgba(239,68,68,0.35); }
+    .vital-fill.stamina { background: linear-gradient(90deg, #0284c7, #38bdf8); box-shadow: 0 0 8px rgba(56,189,248,0.3); }
+    .vital-fill.food    { background: linear-gradient(90deg, #d97706, #fbbf24); box-shadow: 0 0 8px rgba(251,191,36,0.3); }
+    .vital-fill.water   { background: linear-gradient(90deg, #0891b2, #22d3ee); box-shadow: 0 0 8px rgba(34,211,238,0.3); }
+    .vital-fill.armor   { background: linear-gradient(90deg, #64748b, #cbd5e1); box-shadow: 0 0 8px rgba(203,213,225,0.25); }
+    .vital-pct {
+        font-size: 10.5px; color: var(--text-secondary);
+        font-weight: 700; min-width: 32px; text-align: right;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .stats-mini {
+        margin-top: 6px; padding-top: 8px;
+        border-top: 1px solid var(--border-subtle);
+        display: flex; gap: 14px; justify-content: space-between;
+        font-size: 11px; color: var(--text-secondary);
+    }
+    .stats-mini b { color: var(--accent-warm); font-weight: 700; }
+
+    #weapon-mini {
+        display: none; margin-top: 6px; padding-top: 6px;
+        border-top: 1px solid var(--border-subtle);
+        text-align: left;
+    }
+    #weapon-mini .wname {
+        font-size: 10px; color: var(--text-secondary);
+        text-transform: uppercase; letter-spacing: 1px; font-weight: 600;
+    }
+    #weapon-mini .ammo {
+        font-size: 17px; font-weight: 800; color: var(--accent-warm);
+        margin-top: 1px; letter-spacing: 0.5px;
+    }
+    #weapon-mini .ammo .res { color: var(--text-dim); font-size: 12px; font-weight: 600; }
+    #reload-bar-wrap {
+        display: none; width: 100%; height: 3px; margin-top: 5px;
+        background: rgba(255,255,255,0.12); border-radius: 2px; overflow: hidden;
+    }
+    #reload-bar { height: 100%; width: 0%; background: var(--accent-warm); border-radius: 2px; }
+
+    #hotbar {
+        position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%);
+        display: flex; gap: 6px; pointer-events: none;
+        padding: 8px; border-radius: 12px;
+        background: rgba(15, 23, 42, 0.85);
+        border: 1px solid var(--border-subtle);
+        backdrop-filter: blur(10px);
+        box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+    }
+    body.inv-open #hotbar { pointer-events: auto; }
+    .hotbar-slot {
+        width: 62px; height: 62px;
+        background: var(--slot-bg);
+        border: 2px solid rgba(255,255,255,0.15);
+        border-radius: 8px;
+        display: flex; flex-direction: column; justify-content: center; align-items: center;
+        color: #fff; font-size: 11px; position: relative;
+        cursor: pointer; transition: all 0.2s ease; overflow: hidden;
+    }
+    .hotbar-slot.weapon-slot { background: rgba(74, 58, 42, 0.65); border-color: rgba(180, 148, 90, 0.55); }
+    .hotbar-slot:hover { border-color: rgba(255,255,255,0.4); }
+    .hotbar-slot.active {
+        border-color: var(--accent);
+        background: rgba(56, 189, 248, 0.18);
+        box-shadow: 0 0 15px rgba(56, 189, 248, 0.45);
+    }
+    .hotbar-slot.active.weapon-slot {
+        border-color: var(--accent-warm);
+        background: rgba(255, 209, 102, 0.15);
+        box-shadow: 0 0 15px rgba(255, 209, 102, 0.45);
+    }
+    .hotbar-num {
+        position: absolute; top: 3px; left: 6px;
+        font-size: 10px; font-weight: bold; color: var(--text-dim); z-index: 2;
+    }
+    .hotbar-slot.active .hotbar-num { color: var(--accent); }
+    .hotbar-slot.active.weapon-slot .hotbar-num { color: var(--accent-warm); }
+    .hotbar-icon {
+        width: 44px; height: 36px;
+        background-size: contain; background-position: center; background-repeat: no-repeat;
+        margin-top: 4px;
+    }
+    .hotbar-item-name {
+        font-size: 9px; text-align: center; overflow: hidden;
+        text-overflow: ellipsis; white-space: nowrap; width: 94%; color: #e2e8f0;
+    }
+    .hotbar-badge {
+        position: absolute; bottom: 2px; right: 3px;
+        font-size: 9px; background: rgba(0,0,0,0.75);
+        padding: 1px 4px; border-radius: 3px; color: var(--accent-warm);
+        font-weight: 700;
+    }
+    .weapon-tag {
+        position: absolute; top: 3px; right: 5px;
+        font-size: 8px; font-weight: 800; letter-spacing: 0.5px;
+        color: rgba(255, 209, 102, 0.75); z-index: 2;
+    }
+
+    #interaction-prompt {
+        position: absolute; bottom: 30%; left: 50%; transform: translateX(-50%);
+        background: rgba(15, 23, 42, 0.92); color: var(--text-primary);
+        padding: 8px 16px; border-radius: 8px; font-size: 13px;
+        display: none; border: 1px solid var(--border-strong);
+        box-shadow: 0 4px 12px rgba(0,0,0,0.4); backdrop-filter: blur(4px);
+        pointer-events: none;
+    }
+    #interaction-prompt kbd {
+        display: inline-block; background: var(--accent-warm); color: #1a1408;
+        padding: 1px 6px; border-radius: 3px; font-weight: 800; font-size: 12px; margin: 0 2px;
+    }
+    #toast {
+        position: absolute; top: 13%; left: 50%; transform: translate(-50%, -12px);
+        background: rgba(15, 23, 42, 0.94); color: var(--accent-warm);
+        padding: 9px 20px; border-radius: 8px; font-size: 13.5px;
+        border: 1px solid rgba(255, 209, 102, 0.35);
+        opacity: 0; transition: opacity 0.25s, transform 0.25s;
+        pointer-events: none; font-weight: 600;
+        box-shadow: 0 6px 24px rgba(0,0,0,0.5); white-space: nowrap;
+    }
+    #toast.show { opacity: 1; transform: translate(-50%, 0); }
+    #damage-vignette {
+        position: absolute; inset: 0; pointer-events: none; opacity: 0;
+        background: radial-gradient(ellipse at center, rgba(255,0,0,0) 35%, rgba(180,0,0,0.85) 100%);
+        transition: opacity 0.1s;
+    }
+
+    /* ============ INVENTORY ============ */
+    #inventory-screen {
+        position: absolute; inset: 0;
+        background: rgba(3, 7, 18, 0.80);
+        backdrop-filter: blur(12px);
+        display: none; justify-content: center; align-items: center;
+        z-index: 10; overflow-y: auto;
+    }
+    .inventory-layout { display: flex; gap: 20px; align-items: flex-start; padding: 20px; }
+    .inventory-container {
+        background: #0f172a; border: 1px solid var(--border-subtle);
+        border-radius: 12px; width: 480px; padding: 22px; color: #fff;
+        box-shadow: 0 20px 40px rgba(0,0,0,0.8);
+    }
+    .equipment-container {
+        background: #0f172a; border: 1px solid var(--border-subtle);
+        border-radius: 12px; width: 240px; padding: 22px; color: #fff;
+        box-shadow: 0 20px 40px rgba(0,0,0,0.8);
+        display: flex; flex-direction: column; gap: 12px;
+    }
+    .inventory-header {
+        font-size: 15px; font-weight: 600; letter-spacing: 0.5px;
+        margin-bottom: 16px; padding-bottom: 10px;
+        border-bottom: 1px solid var(--border-subtle);
+        display: flex; justify-content: space-between; align-items: baseline;
+        color: var(--text-primary);
+    }
+    .inventory-hint { font-size: 11px; color: var(--text-dim); font-weight: 400; letter-spacing: 0; }
+    .inventory-hint kbd {
+        display: inline-block; background: rgba(255,255,255,0.1);
+        color: var(--text-secondary); padding: 1px 5px; border-radius: 3px;
+        font-size: 10.5px; font-family: inherit; font-weight: 600;
+    }
+    .equip-slot-group { display: flex; flex-direction: column; gap: 6px; }
+    .equip-label {
+        font-size: 10.5px; color: var(--text-secondary); font-weight: 600;
+        text-transform: uppercase; letter-spacing: 0.5px;
+    }
+    .equip-slot {
+        width: 100%; height: 60px;
+        background: rgba(30, 41, 59, 0.5);
+        border: 2px dashed rgba(255,255,255,0.15); border-radius: 8px;
+        display: flex; justify-content: center; align-items: center;
+        position: relative; cursor: pointer; transition: all 0.2s;
+        flex-direction: column; font-size: 11px;
+        background-size: contain; background-position: center; background-repeat: no-repeat;
+    }
+    .equip-slot:hover { border-color: rgba(56, 189, 248, 0.5); background-color: rgba(30, 41, 59, 0.8); }
+    .equip-slot.filled {
+        border-style: solid; border-color: var(--accent-warm);
+        background-color: rgba(255, 209, 102, 0.1);
+    }
+    .equip-slot.drop-target {
+        border-color: var(--accent) !important;
+        background-color: rgba(56, 189, 248, 0.2) !important;
+        box-shadow: 0 0 20px rgba(56, 189, 248, 0.55);
+        border-style: solid !important;
+    }
+
+    .quick-hotbar {
+        display: flex; gap: 5px;
+        padding: 8px; background: rgba(6, 10, 14, 0.7);
+        border-radius: 8px; margin-bottom: 12px;
+        border: 1px solid rgba(255,255,255,0.06);
+    }
+    .quick-slot {
+        width: 48px; height: 48px;
+        background: var(--slot-bg);
+        border: 1.5px solid rgba(255,255,255,0.10);
+        border-radius: 6px;
+        display: flex; flex-direction: column;
+        align-items: center; justify-content: center;
+        position: relative; cursor: pointer; overflow: hidden;
+        transition: all 0.15s;
+    }
+    .quick-slot:hover { border-color: rgba(255,255,255,0.3); }
+    .quick-slot.filled {
+        background: rgba(56, 189, 248, 0.10);
+        border-color: rgba(56, 189, 248, 0.4);
+    }
+    .quick-slot.drop-target {
+        border-color: var(--accent) !important;
+        background: rgba(56, 189, 248, 0.25) !important;
+        box-shadow: 0 0 12px rgba(56, 189, 248, 0.5);
+    }
+    .quick-num {
+        position: absolute; top: 2px; left: 4px;
+        font-size: 9px; color: var(--text-dim); font-weight: 700;
+    }
+    .quick-slot.filled .quick-num { color: var(--accent); }
+    .quick-icon {
+        width: 32px; height: 26px;
+        background-size: contain; background-position: center; background-repeat: no-repeat;
+        margin-top: 4px;
+    }
+    .quick-name {
+        font-size: 8px; color: var(--text-secondary);
+        max-width: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+
+    .inventory-grid {
+        position: relative; width: 400px;
+        background: #090d16; border: 1px solid rgba(255,255,255,0.08);
+        border-radius: 8px; margin: 0 auto;
+        background-image:
+            linear-gradient(to right, rgba(255,255,255,0.03) 1px, transparent 1px),
+            linear-gradient(to bottom, rgba(255,255,255,0.03) 1px, transparent 1px);
+        background-size: 50px 50px;
+    }
+    .inventory-item {
+        position: absolute; background: #1e293b; border: 1px solid #334155;
+        border-radius: 6px; box-sizing: border-box;
+        display: flex; flex-direction: column; justify-content: center; align-items: center;
+        font-size: 11px; cursor: grab; text-align: center; padding: 4px;
+        color: var(--text-primary); user-select: none;
+        box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+        transition: border-color 0.2s, box-shadow 0.2s;
+        background-size: 70%; background-position: center; background-repeat: no-repeat;
+    }
+    .inventory-item:hover { border-color: var(--accent); box-shadow: 0 6px 12px rgba(56, 189, 248, 0.2); }
+    .inventory-item.ammo { background-color: #451a03; border-color: #d97706; }
+    .inventory-item.med { background-color: #064e3b; border-color: #059669; }
+    .inventory-item.water-item { background-color: #0e3a4a; border-color: #0891b2; }
+    .inventory-item.food { background-color: #422006; border-color: #d97706; }
+    .inventory-item.weapon { background-color: #1e1b4b; border-color: #fbbf24; }
+    .inventory-item.backpack { background-color: #4a3a1a; border-color: #a78b4a; }
+    .inventory-item.clothing { background-color: #1e3a3a; border-color: #5a8a8a; }
+    .inventory-item:active { cursor: grabbing; }
+    .inventory-item .inv-label {
+        position: absolute; bottom: 1px; left: 2px; right: 2px;
+        font-size: 8px; text-align: center; color: var(--text-secondary);
+        background: rgba(0,0,0,0.4); border-radius: 2px; padding: 1px;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .item-count {
+        position: absolute; bottom: 2px; right: 5px;
+        font-size: 9px; color: var(--accent-warm); font-weight: 700;
+        background: rgba(0,0,0,0.6); padding: 0 3px; border-radius: 2px;
+    }
+    .hotbar-tag {
+        position: absolute; top: 2px; left: 4px;
+        font-size: 9px; background: rgba(56, 189, 248, 0.3);
+        padding: 1px 4px; border-radius: 3px;
+        color: var(--accent); font-weight: bold; z-index: 3;
+    }
+
+    /* ============ PAUSE SCREEN ============ */
+    #pause-screen {
+        position: absolute; inset: 0; display: none;
+        flex-direction: column; align-items: center; justify-content: center;
+        background: rgba(3, 7, 18, 0.88);
+        backdrop-filter: blur(14px);
+        color: var(--text-primary); z-index: 25;
+        padding: 40px; box-sizing: border-box; overflow-y: auto;
+    }
+    #pause-screen h1 {
+        font-size: 48px; margin: 0 0 20px;
+        letter-spacing: 5px; font-weight: 800;
+        color: var(--accent-warm);
+        text-shadow: 0 0 30px rgba(255, 209, 102, 0.4);
+    }
+    .pause-content {
+        display: flex; gap: 30px;
+        background: rgba(15, 23, 42, 0.85);
+        padding: 30px 40px; border-radius: 12px;
+        border: 1px solid var(--border-subtle);
+        box-shadow: 0 20px 40px rgba(0,0,0,0.8);
+        min-width: 720px; max-width: 900px;
+    }
+    .pause-col { flex: 1; }
+    .pause-col h2 {
+        font-size: 14px; color: var(--accent);
+        text-transform: uppercase; letter-spacing: 2px;
+        margin: 0 0 14px; padding-bottom: 8px;
+        border-bottom: 1px solid var(--border-subtle);
+    }
+    .pause-bar-row {
+        display: flex; align-items: center; gap: 10px; padding: 6px 0;
+    }
+    .pause-bar-label {
+        width: 78px; font-size: 11.5px; color: var(--text-secondary);
+        text-transform: uppercase; letter-spacing: 0.8px; font-weight: 600;
+    }
+    .pause-bar-track {
+        flex: 1; height: 14px;
+        background: rgba(255,255,255,0.08);
+        border-radius: 7px; overflow: hidden;
+        border: 1px solid rgba(255,255,255,0.05);
+        box-shadow: inset 0 1px 3px rgba(0,0,0,0.3);
+    }
+    .pause-bar-fill {
+        height: 100%; border-radius: 7px; transition: width 0.3s;
+    }
+    .pause-bar-fill.health  { background: linear-gradient(90deg, #dc2626, #f87171); }
+    .pause-bar-fill.stamina { background: linear-gradient(90deg, #0284c7, #38bdf8); }
+    .pause-bar-fill.food    { background: linear-gradient(90deg, #d97706, #fbbf24); }
+    .pause-bar-fill.water   { background: linear-gradient(90deg, #0891b2, #22d3ee); }
+    .pause-bar-fill.armor   { background: linear-gradient(90deg, #64748b, #cbd5e1); }
+    .pause-bar-value {
+        width: 42px; text-align: right;
+        font-size: 12px; font-weight: 700; color: var(--text-primary);
+        font-variant-numeric: tabular-nums;
+    }
+    .pause-stat-row {
+        display: flex; justify-content: space-between;
+        padding: 6px 0; font-size: 13px;
+        color: var(--text-secondary);
+        border-bottom: 1px dotted rgba(255,255,255,0.05);
+    }
+    .pause-stat-row:last-child { border-bottom: none; }
+    .pause-stat-row span:last-child { color: var(--accent-warm); font-weight: 700; }
+    .pause-keybinds {
+        font-size: 12.5px; line-height: 2;
+        color: var(--text-secondary);
+    }
+    .pause-keybinds kbd {
+        display: inline-block; min-width: 26px; text-align: center;
+        background: rgba(255,255,255,0.1); color: var(--text-primary);
+        padding: 2px 7px; border-radius: 3px; font-weight: 700;
+        font-family: inherit; font-size: 11px; margin-right: 8px;
+        border: 1px solid rgba(255,255,255,0.15);
+    }
+    .pause-hint {
+        margin-top: 14px; padding: 10px 14px;
+        background: rgba(56, 189, 248, 0.08);
+        border: 1px solid rgba(56, 189, 248, 0.25);
+        border-radius: 6px; font-size: 11.5px;
+        color: var(--accent); line-height: 1.6;
+    }
+    .pause-hint b { color: var(--accent-warm); }
+    #pause-resume {
+        margin-top: 24px; padding: 14px 50px; font-size: 16px;
+        background: linear-gradient(180deg, #ffd166, #e6b84a);
+        color: #1a1408; border: none; border-radius: 7px;
+        font-weight: 800; letter-spacing: 2px; text-transform: uppercase;
+        cursor: pointer; font-family: inherit;
+        box-shadow: 0 4px 20px rgba(255, 209, 102, 0.35);
+        transition: transform 0.12s, box-shadow 0.12s;
+    }
+    #pause-resume:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 6px 28px rgba(255, 209, 102, 0.55);
+    }
+
+    /* ============ DEATH SCREEN ============ */
+    #death-screen {
+        position: absolute; inset: 0; display: none;
+        flex-direction: column; align-items: center; justify-content: center;
+        background: radial-gradient(ellipse at center, rgba(60,0,0,0.85), rgba(10,0,0,0.95));
+        backdrop-filter: blur(8px); color: var(--text-primary);
+        z-index: 30; text-align: center;
+    }
+    #death-screen h1 {
+        font-size: 56px; margin: 0 0 10px; color: #ff5a5a;
+        letter-spacing: 6px; font-weight: 800;
+        text-shadow: 0 0 30px rgba(255, 0, 0, 0.5);
+    }
+    #death-screen p { margin: 5px 0; color: var(--text-secondary); font-size: 14px; }
+    #death-screen p span { color: var(--accent-warm); font-weight: 700; }
+    #death-screen .stats-box {
+        background: rgba(0,0,0,0.4); padding: 18px 30px; border-radius: 10px;
+        margin: 20px 0; border: 1px solid rgba(255,255,255,0.1); min-width: 320px;
+        text-align: left;
+    }
+    #death-screen .stats-header {
+        font-size: 11px; color: var(--accent); text-transform: uppercase;
+        letter-spacing: 2px; font-weight: 700; margin-bottom: 10px;
+        border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 6px;
+    }
+    #death-screen button {
+        margin-top: 10px; padding: 14px 40px; font-size: 15px; cursor: pointer;
+        background: linear-gradient(180deg, #ffd166, #e6b84a);
+        color: #1a1408; border: none; border-radius: 7px;
+        font-weight: 800; letter-spacing: 2px; text-transform: uppercase;
+        box-shadow: 0 4px 20px rgba(255, 209, 102, 0.35);
+        transition: transform 0.12s, box-shadow 0.12s; font-family: inherit;
+    }
+    #death-screen button:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 6px 28px rgba(255, 209, 102, 0.55);
+    }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+<div id="canvas-container"></div>
+
+<div id="hud">
+    <div class="wave-display">
+        <div class="wave-label">WAVE</div>
+        <div class="wave-num" id="wave-num">1</div>
+    </div>
+    <div class="crosshair" id="crosshair"></div>
+    <div id="hotbar"></div>
+    <div class="vitals-panel">
+        <div class="vital-row">
+            <div class="vital-track"><div class="vital-fill health" id="hp-fill"></div></div>
+            <span class="vital-pct" id="hp-pct">100</span>
+        </div>
+        <div class="vital-row">
+            <div class="vital-track"><div class="vital-fill stamina" id="stam-fill"></div></div>
+            <span class="vital-pct" id="stam-pct">100</span>
+        </div>
+        <div class="vital-row">
+            <div class="vital-track"><div class="vital-fill food" id="food-fill"></div></div>
+            <span class="vital-pct" id="food-pct">100</span>
+        </div>
+        <div class="vital-row">
+            <div class="vital-track"><div class="vital-fill water" id="water-fill"></div></div>
+            <span class="vital-pct" id="water-pct">100</span>
+        </div>
+        <div class="vital-row">
+            <div class="vital-track"><div class="vital-fill armor" id="armor-fill"></div></div>
+            <span class="vital-pct" id="armor-pct">0</span>
+        </div>
+        <div class="stats-mini">
+            <span>Kills <b id="score-val">0</b></span>
+            <span>Pts <b id="points-val">0</b></span>
+        </div>
+        <div id="weapon-mini">
+            <div class="wname" id="weapon-name">Rifle</div>
+            <div class="ammo" id="ammo-line">30 <span class="res">/ 60</span></div>
+            <div id="reload-bar-wrap"><div id="reload-bar"></div></div>
+        </div>
+    </div>
+</div>
+
+<div id="interaction-prompt">Press <kbd>F</kbd> to pick up</div>
+<div id="toast"></div>
+<div id="damage-vignette"></div>
+
+<div id="inventory-screen">
+    <div class="inventory-layout">
+        <div class="equipment-container">
+            <div class="inventory-header" style="margin-bottom: 8px;">EQUIPMENT</div>
+            <div class="equip-slot-group">
+                <span class="equip-label">Primary · Heavy</span>
+                <div class="equip-slot" id="equip-slot-0"></div>
+            </div>
+            <div class="equip-slot-group">
+                <span class="equip-label">Secondary · Light</span>
+                <div class="equip-slot" id="equip-slot-1"></div>
+            </div>
+            <div class="equip-slot-group">
+                <span class="equip-label">Backpack</span>
+                <div class="equip-slot" id="equip-slot-2"></div>
+            </div>
+            <div class="equip-slot-group">
+                <span class="equip-label">Clothing · Armor</span>
+                <div class="equip-slot" id="equip-slot-3"></div>
+            </div>
+            <div class="inventory-header" style="margin: 8px 0 0 0; font-size: 12px;">STATUS</div>
+            <div style="display: flex; flex-direction: column; gap: 4px;">
+                <div class="pause-bar-row"><span class="pause-bar-label">Health</span><div class="pause-bar-track"><div class="pause-bar-fill health" id="inv-hp-fill"></div></div><span class="pause-bar-value" id="inv-hp-val">100</span></div>
+                <div class="pause-bar-row"><span class="pause-bar-label">Stamina</span><div class="pause-bar-track"><div class="pause-bar-fill stamina" id="inv-stam-fill"></div></div><span class="pause-bar-value" id="inv-stam-val">100</span></div>
+                <div class="pause-bar-row"><span class="pause-bar-label">Food</span><div class="pause-bar-track"><div class="pause-bar-fill food" id="inv-food-fill"></div></div><span class="pause-bar-value" id="inv-food-val">100</span></div>
+                <div class="pause-bar-row"><span class="pause-bar-label">Water</span><div class="pause-bar-track"><div class="pause-bar-fill water" id="inv-water-fill"></div></div><span class="pause-bar-value" id="inv-water-val">100</span></div>
+                <div class="pause-bar-row"><span class="pause-bar-label">Armor</span><div class="pause-bar-track"><div class="pause-bar-fill armor" id="inv-armor-fill"></div></div><span class="pause-bar-value" id="inv-armor-val">0</span></div>
+            </div>
+        </div>
+        <div class="inventory-container">
+            <div class="inventory-header">
+                <span>SURVIVOR INVENTORY</span>
+                <span class="inventory-hint">Drag · <kbd>R</kbd> rotate · Dbl-click equip · Right-click hotbar · Dbl-right-click drop</span>
+            </div>
+            <div class="quick-hotbar" id="quick-hotbar"></div>
+            <div class="inventory-grid" id="grid-container"></div>
+        </div>
+    </div>
+</div>
+
+<div id="pause-screen">
+    <h1>PAUSED</h1>
+    <div class="pause-content">
+        <div class="pause-col">
+            <h2>STATUS</h2>
+            <div class="pause-bar-row"><span class="pause-bar-label">Health</span><div class="pause-bar-track"><div class="pause-bar-fill health" id="pause-hp-bar"></div></div><span class="pause-bar-value" id="pause-hp-val">100</span></div>
+            <div class="pause-bar-row"><span class="pause-bar-label">Stamina</span><div class="pause-bar-track"><div class="pause-bar-fill stamina" id="pause-stam-bar"></div></div><span class="pause-bar-value" id="pause-stam-val">100</span></div>
+            <div class="pause-bar-row"><span class="pause-bar-label">Food</span><div class="pause-bar-track"><div class="pause-bar-fill food" id="pause-food-bar"></div></div><span class="pause-bar-value" id="pause-food-val">100</span></div>
+            <div class="pause-bar-row"><span class="pause-bar-label">Water</span><div class="pause-bar-track"><div class="pause-bar-fill water" id="pause-water-bar"></div></div><span class="pause-bar-value" id="pause-water-val">100</span></div>
+            <div class="pause-bar-row"><span class="pause-bar-label">Armor</span><div class="pause-bar-track"><div class="pause-bar-fill armor" id="pause-armor-bar"></div></div><span class="pause-bar-value" id="pause-armor-val">0</span></div>
+            <h2 style="margin-top: 16px;">RUN</h2>
+            <div class="pause-stat-row"><span>Wave</span><span id="pause-wave">1</span></div>
+            <div class="pause-stat-row"><span>Kills</span><span id="pause-kills">0</span></div>
+            <div class="pause-stat-row"><span>Time survived</span><span id="pause-time">0s</span></div>
+            <div class="pause-stat-row"><span>Points</span><span id="pause-points">0</span></div>
+        </div>
+        <div class="pause-col">
+            <h2>CONTROLS</h2>
+            <div class="pause-keybinds">
+                <div><kbd>WASD</kbd> Move</div>
+                <div><kbd>SHIFT</kbd> Run</div>
+                <div><kbd>SPACE</kbd> Jump</div>
+                <div><kbd>CTRL/C</kbd> Crouch</div>
+                <div><kbd>LMB</kbd> Fire / Use</div>
+                <div><kbd>R</kbd> Reload</div>
+                <div><kbd>F</kbd> Loot</div>
+                <div><kbd>Q</kbd> Drop held item</div>
+                <div><kbd>1-9</kbd> Hotbar · <kbd>SCROLL</kbd> Cycle</div>
+                <div><kbd>TAB</kbd>/<kbd>I</kbd> Inventory</div>
+                <div><kbd>P</kbd> Pause</div>
+            </div>
+            <div class="pause-hint">
+                <b>Inventory shortcuts:</b><br>
+                • Right-click an item → assign to hotbar slot 3-9<br>
+                • Double-right-click an item → drop it<br>
+                • Double-left-click an item → equip / use<br>
+                • Drag items onto equipment slots or quick hotbar
+            </div>
+        </div>
+    </div>
+    <button id="pause-resume">RESUME</button>
+</div>
+
+<div id="death-screen">
+    <h1>YOU DIED</h1>
+    <div class="stats-box">
+        <div class="stats-header">Current Run</div>
+        <p>Wave reached: <span id="final-wave">1</span></p>
+        <p>Kills: <span id="final-kills">0</span></p>
+        <p>Time survived: <span id="final-time">0s</span></p>
+        <p>Points earned: <span id="final-points">0pts</span></p>
+    </div>
+    <div class="stats-box">
+        <div class="stats-header" style="color: var(--accent-warm);">Best Run</div>
+        <p>Best Wave: <span id="best-wave">1</span></p>
+        <p>Best Kills: <span id="best-kills">0</span></p>
+        <p>Best Time: <span id="best-time">0s</span></p>
+        <p>Best Points: <span id="best-points">0pts</span></p>
+    </div>
+    <button onclick="location.reload()">RESPAWN</button>
+</div>
+
+<script>
+/* ==========================================================================
+   SURVIVAL GAME - v8 (all fixes + new zombie types)
+   ========================================================================== */
+
+const WORLD_SIZE = 200, HALF_WORLD = 100;
+const EYE_HEIGHT = 1.8, CROUCH_HEIGHT = 1.0, PLAYER_RADIUS = 0.45;
+const TILE = 50, COLS = 8, BASE_ROWS = 6;
+const HOTBAR_SIZE = 9, WEAPON_SLOTS = 2;
+const DAY_LENGTH = 260;
+const SAVE_KEY = 'survival_save_v8';
+const BEST_KEY = 'survival_best_v8';
+
+/* Zombie combat timings */
+const ZOMBIE_WINDUP = 850;
+const ZOMBIE_RECOVERY = 380;
+const ZOMBIE_ATTACK_DIST = 1.75;
+const ZOMBIE_CANCEL_DIST = 3.0;
+const ZOMBIE_STUN_TIME = 900;
+
+/* Wave system */
+const WAVE_DURATION = 90000;
+const ITEM_DESPAWN_MS = 5 * 60 * 1000;
+
+const WEAPONS = {
+    rifle: {
+        name: 'Rifle', subtype: 'heavy', ammoType: 'rifle',
+        magSize: 30, damage: 50, headshotMult: 2,
+        fireRate: 110, reloadTime: 1800,
+        range: 120, spread: 0.010, automatic: true, recoil: 0.020,
+        gridW: 4, gridH: 2
+    },
+    pistol: {
+        name: 'Pistol', subtype: 'light', ammoType: 'pistol',
+        magSize: 12, damage: 32, headshotMult: 2.5,
+        fireRate: 220, reloadTime: 1100,
+        range: 80, spread: 0.018, automatic: false, recoil: 0.014,
+        gridW: 2, gridH: 1
+    },
+    knife: {
+        name: 'Knife', subtype: 'melee', ammoType: null,
+        magSize: 0, damage: 40, headshotMult: 1.5,
+        fireRate: 400, reloadTime: 0,
+        range: 2.5, spread: 0, automatic: false, recoil: 0.010,
+        gridW: 2, gridH: 1
+    }
+};
+
+const BACKPACK_DEFS = {
+    small: { name: 'Backpack', extraRows: 2, gridW: 2, gridH: 2 }
+};
+
+const CLOTHING_DEFS = {
+    vest: { name: 'Vest', extraRows: 1, armor: 45, gridW: 2, gridH: 2 }
+};
+
+/* -------- STATE -------- */
+let scene, camera, renderer, viewScene, viewCamera, clock;
+let sunLight, ambientLight, hemiLight;
+let timeOfDay = 0.30;
+let isPointerLocked = false, inventoryOpen = false, gameOver = false, isPaused = false;
+let pausedAt = 0;
+
+let yaw = 0, pitch = 0, recoil = 0, bobTime = 0, bobOffset = 0;
+let damageFlash = 0, crosshairTimer = null;
+const keys = Object.create(null);
+let mouseDown = false;
+
+const player = {
+    health: 100, maxHealth: 100,
+    stamina: 100, food: 100, water: 100,
+    position: new THREE.Vector3(0, 0, 14),
+    velocity: new THREE.Vector3(),
+    vy: 0, grounded: true, crouching: false,
+    reloading: false, reloadEnd: 0,
+    nextFire: 0, nextUse: 0,
+    kills: 0,
+    startTime: Date.now(),
+    survivedSeconds: 0
+};
+
+let currentWave = 1;
+let waveStartTime = Date.now();
+
+const zombies = [];
+const worldItems = [];
+const buildings = [];
+const obstacles = [];
+const effects = [];
+
+const inventoryItems = [];
+const hotbar = new Array(HOTBAR_SIZE).fill(null);
+let equippedBackpack = null;
+let equippedClothing = null;
+let selectedSlot = 0;
+let nextItemId = 1;
+let draggedItem = null, dragOffsetX = 0, dragOffsetY = 0, currentRotation = false;
+
+let nextItemSpawnTime = 0;
+
+let viewRifle = null, viewPistol = null, viewKnife = null, viewHands = null;
+let viewBean = null, viewWater = null, viewBandage = null;
+let currentViewmodel = null, currentIsHands = false, currentHeldType = null;
+let muzzleFlash = null, raycaster = null;
+let audioCtx = null, shotBufRifle = null, shotBufPistol = null;
+
+let iconRenderer = null, iconScene = null, iconCamera = null;
+const iconCache = {};
+
+let lastRightClick = { item: null, time: 0 };
+
+const el = {
+    hp: document.getElementById('hp-fill'),
+    stam: document.getElementById('stam-fill'),
+    food: document.getElementById('food-fill'),
+    water: document.getElementById('water-fill'),
+    armor: document.getElementById('armor-fill'),
+    hpPct: document.getElementById('hp-pct'),
+    stamPct: document.getElementById('stam-pct'),
+    foodPct: document.getElementById('food-pct'),
+    waterPct: document.getElementById('water-pct'),
+    armorPct: document.getElementById('armor-pct'),
+    invHp: document.getElementById('inv-hp-fill'),
+    invStam: document.getElementById('inv-stam-fill'),
+    invFood: document.getElementById('inv-food-fill'),
+    invWater: document.getElementById('inv-water-fill'),
+    invArmor: document.getElementById('inv-armor-fill'),
+    invHpVal: document.getElementById('inv-hp-val'),
+    invStamVal: document.getElementById('inv-stam-val'),
+    invFoodVal: document.getElementById('inv-food-val'),
+    invWaterVal: document.getElementById('inv-water-val'),
+    invArmorVal: document.getElementById('inv-armor-val'),
+    score: document.getElementById('score-val'),
+    points: document.getElementById('points-val'),
+    weaponInfo: document.getElementById('weapon-mini'),
+    weaponName: document.getElementById('weapon-name'),
+    ammoLine: document.getElementById('ammo-line'),
+    reloadWrap: document.getElementById('reload-bar-wrap'),
+    reloadBar: document.getElementById('reload-bar'),
+    waveNum: document.getElementById('wave-num'),
+    prompt: document.getElementById('interaction-prompt'),
+    toast: document.getElementById('toast'),
+    vignette: document.getElementById('damage-vignette'),
+    hotbar: document.getElementById('hotbar'),
+    quickHotbar: document.getElementById('quick-hotbar'),
+    grid: document.getElementById('grid-container'),
+    invScreen: document.getElementById('inventory-screen'),
+    deathScreen: document.getElementById('death-screen'),
+    pauseScreen: document.getElementById('pause-screen'),
+    crosshair: document.getElementById('crosshair')
+};
+
+/* ==========================================================================
+   INIT
+   ========================================================================== */
+function init() {
+    const container = document.getElementById('canvas-container');
+
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x8fbcd4);
+    scene.fog = new THREE.FogExp2(0x8fbcd4, 0.0075);
+
+    camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 500);
+    camera.rotation.order = 'YXZ';
+    scene.add(camera);
+
+    viewScene = new THREE.Scene();
+    viewCamera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.01, 10);
+    viewScene.add(new THREE.AmbientLight(0xffffff, 0.95));
+    const vL = new THREE.DirectionalLight(0xffffff, 0.8);
+    vL.position.set(0.6, 1.2, 0.8);
+    viewScene.add(vL);
+
+    hemiLight = new THREE.HemisphereLight(0xbfd8ff, 0x5a6a4a, 0.75);
+    scene.add(hemiLight);
+    ambientLight = new THREE.AmbientLight(0xffffff, 0.45);
+    scene.add(ambientLight);
+
+    sunLight = new THREE.DirectionalLight(0xffffff, 0.9);
+    sunLight.position.set(60, 100, 40);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.near = 1;
+    sunLight.shadow.camera.far = 260;
+    const d = 80;
+    sunLight.shadow.camera.left = -d; sunLight.shadow.camera.right = d;
+    sunLight.shadow.camera.top  =  d; sunLight.shadow.camera.bottom = -d;
+    scene.add(sunLight);
+
+    createTerrain();
+    createBuildings();
+
+    const loaded = loadGame();
+    createTrees(loaded.treePositions);
+
+    /* Viewmodels */
+    viewRifle = buildRifleModel();
+    viewRifle.position.set(0.21, -0.19, -0.62);
+    viewRifle.rotation.set(0, 0.07, 0);
+    viewRifle.scale.setScalar(0.78);
+    viewRifle.visible = false;
+    viewScene.add(viewRifle);
+
+    viewPistol = buildPistolModel();
+    viewPistol.position.set(0.17, -0.16, -0.50);
+    viewPistol.rotation.set(0, 0.06, 0);
+    viewPistol.scale.setScalar(0.85);
+    viewPistol.visible = false;
+    viewScene.add(viewPistol);
+
+    viewKnife = buildKnifeModel();
+    viewKnife.position.set(0.22, -0.16, -0.45);
+    viewKnife.rotation.set(0, 0.1, 0);
+    viewKnife.scale.setScalar(0.9);
+    viewKnife.visible = false;
+    viewScene.add(viewKnife);
+
+    viewBean = buildFoodModel();
+    viewBean.position.set(0.20, -0.20, -0.35);
+    viewBean.rotation.set(0, 0.3, 0.15);
+    viewBean.scale.setScalar(0.7);
+    viewBean.visible = false;
+    viewScene.add(viewBean);
+
+    viewWater = buildWaterBottleModel();
+    viewWater.position.set(0.20, -0.20, -0.35);
+    viewWater.rotation.set(0, 0.3, 0.15);
+    viewWater.scale.setScalar(0.85);
+    viewWater.visible = false;
+    viewScene.add(viewWater);
+
+    viewBandage = buildMedModel();
+    viewBandage.position.set(0.20, -0.20, -0.35);
+    viewBandage.rotation.set(0, 0.3, 0.1);
+    viewBandage.scale.setScalar(0.85);
+    viewBandage.visible = false;
+    viewScene.add(viewBandage);
+
+    viewHands = buildHandsModel();
+    viewHands.visible = false;
+    viewHands.userData.punchT = 0;
+    viewScene.add(viewHands);
+
+    muzzleFlash = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.20, 0.20),
+        new THREE.MeshBasicMaterial({
+            color: 0xffdd66, transparent: true, opacity: 0.95,
+            blending: THREE.AdditiveBlending, depthWrite: false
+        })
+    );
+    muzzleFlash.visible = false;
+    viewScene.add(muzzleFlash);
+
+    raycaster = new THREE.Raycaster();
+
+    initIconRenderer();
+    preloadIcons();
+
+    /* Populate from save */
+    if (loaded.zombieData) {
+        loaded.zombieData.forEach(zd => { if (zd.hp > 0) spawnZombie({...zd, fromSave: true}); });
+    } else {
+        for (let i = 0; i < 6; i++) spawnZombie();
+    }
+    if (loaded.itemData) {
+        const now = Date.now();
+        loaded.itemData.forEach(id => {
+            if (id.despawnAt && id.despawnAt < now) return;
+            spawnWorldItemAt(id.kind, id.x, id.z, id.despawnAt, id.mag, id.rounds);
+        });
+    } else {
+        for (let i = 0; i < 14; i++) spawnWorldItem();
+    }
+
+    buildHotbarUI();
+    buildQuickHotbarUI();
+    buildInventoryUI();
+    updateHUD();
+    updateViewmodel();
+
+    window.addEventListener('resize', onResize);
+    document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('keyup', onKeyUp);
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('mouseup', onMouseUp);
+    document.addEventListener('mousemove', onMouseMove);
+    document.addEventListener('pointerlockchange', onPointerLockChange);
+    document.addEventListener('contextmenu', onContextMenu);
+    document.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('beforeunload', saveGame);
+
+    document.getElementById('pause-resume').addEventListener('click', resumeGame);
+
+    for (let i = 0; i < 4; i++) {
+        const slotEl = document.getElementById(`equip-slot-${i}`);
+        slotEl.addEventListener('click', (e) => {
+            e.preventDefault();
+            if (i === 0 || i === 1) { if (hotbar[i]) unequipWeapon(i); }
+            else if (i === 2 && equippedBackpack) unequipBackpack();
+            else if (i === 3 && equippedClothing) unequipClothing();
+        });
+        slotEl.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            if (i === 0 || i === 1) { if (hotbar[i]) unequipWeapon(i); }
+            else if (i === 2 && equippedBackpack) unequipBackpack();
+            else if (i === 3 && equippedClothing) unequipClothing();
+        });
+    }
+
+    clock = new THREE.Clock();
+    setInterval(saveGame, 10000);
+    nextItemSpawnTime = performance.now() + 20000 + Math.random() * 20000;
+}
+
+/* ==========================================================================
+   ENVIRONMENT
+   ========================================================================== */
+function createTerrain() {
+    const floorGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 32, 32);
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0x5a7a4a, roughness: 0.95 });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+}
+
+function createBuildings() {
+    const defs = [
+        { x:  18, z: -22, w: 12, h: 6, d: 10, color: 0x8b6a4a },
+        { x: -24, z:  16, w: 10, h: 7, d: 14, color: 0x7a6b5a },
+        { x:   0, z: -42, w: 20, h: 8, d: 12, color: 0x6b7a8b },
+        { x: -36, z:  -8, w:  8, h: 5, d:  8, color: 0x8b6a4a },
+        { x:  32, z:  24, w: 14, h: 6, d: 10, color: 0x7a6b5a }
+    ];
+    defs.forEach(def => {
+        const geo = new THREE.BoxGeometry(def.w, def.h, def.d);
+        const mat = new THREE.MeshStandardMaterial({ color: def.color, roughness: 0.85 });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(def.x, def.h / 2, def.z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        scene.add(mesh);
+        buildings.push({
+            mesh,
+            box: {
+                minX: def.x - def.w / 2, maxX: def.x + def.w / 2,
+                minZ: def.z - def.d / 2, maxZ: def.z + def.d / 2
+            }
+        });
+    });
+}
+
+function generateTreePositions() {
+    const positions = [];
+    for (let i = 0; i < 45; i++) {
+        const x = (Math.random() - 0.5) * (WORLD_SIZE - 30);
+        const z = (Math.random() - 0.5) * (WORLD_SIZE - 30);
+        if (isBlocked(x, z, 3)) continue;
+        if (Math.hypot(x - player.position.x, z - player.position.z) < 8) continue;
+        positions.push({ x, z });
+    }
+    return positions;
+}
+
+function createTrees(savedPositions) {
+    const positions = savedPositions || generateTreePositions();
+    const trunkGeo  = new THREE.CylinderGeometry(0.35, 0.55, 4, 6);
+    const trunkMat  = new THREE.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 1 });
+    const leavesGeo = new THREE.ConeGeometry(2.4, 5, 6);
+    const leavesMat = new THREE.MeshStandardMaterial({ color: 0x3a6a3a, roughness: 1 });
+
+    positions.forEach(p => {
+        const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+        trunk.position.set(p.x, 2, p.z);
+        trunk.castShadow = true;
+        scene.add(trunk);
+        const leaves = new THREE.Mesh(leavesGeo, leavesMat);
+        leaves.position.set(p.x, 5.2, p.z);
+        leaves.castShadow = true;
+        scene.add(leaves);
+        obstacles.push({ x: p.x, z: p.z, r: 0.8 });
+    });
+    return positions;
+}
+
+function isBlocked(x, z, r) {
+    for (let i = 0; i < buildings.length; i++) {
+        const b = buildings[i].box;
+        if (x > b.minX - r && x < b.maxX + r && z > b.minZ - r && z < b.maxZ + r) return true;
+    }
+    return false;
+}
+
+/* ==========================================================================
+   MODELS
+   ========================================================================== */
+function buildRifleModel() {
+    const metalMat = new THREE.MeshStandardMaterial({ color: 0x2b2b30, roughness: 0.45, metalness: 0.75 });
+    const woodMat  = new THREE.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 0.85, metalness: 0.05 });
+    const darkMat  = new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.5, metalness: 0.6 });
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.13, 0.62), metalMat));
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.58, 8), darkMat);
+    barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.02, -0.58); g.add(barrel);
+    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.11, 0.30), woodMat);
+    stock.position.set(0, -0.025, 0.43); g.add(stock);
+    const hg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.34), woodMat);
+    hg.position.set(0, -0.012, -0.34); g.add(hg);
+    const mag = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.19, 0.11), darkMat);
+    mag.position.set(0, -0.14, 0.02); mag.rotation.x = 0.16; g.add(mag);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.14, 0.075), darkMat);
+    grip.position.set(0, -0.115, 0.21); grip.rotation.x = -0.32; g.add(grip);
+    const sight = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.11), metalMat);
+    sight.position.set(0, 0.085, 0.02); g.add(sight);
+    return g;
+}
+
+function buildPistolModel() {
+    const metalMat = new THREE.MeshStandardMaterial({ color: 0x2b2b30, roughness: 0.4, metalness: 0.8 });
+    const darkMat  = new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.5, metalness: 0.6 });
+    const gripMat  = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.9, metalness: 0.1 });
+    const g = new THREE.Group();
+    const slide = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.10, 0.42), metalMat);
+    slide.position.set(0, 0.05, -0.05); g.add(slide);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.32, 8), darkMat);
+    barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.055, -0.40); g.add(barrel);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.06, 0.40), darkMat);
+    frame.position.set(0, -0.02, -0.05); g.add(frame);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.22, 0.10), gripMat);
+    grip.position.set(0, -0.14, 0.10); grip.rotation.x = 0.28; g.add(grip);
+    const tg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 0.12), darkMat);
+    tg.position.set(0, -0.075, 0.0); g.add(tg);
+    const sight = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.025, 0.03), metalMat);
+    sight.position.set(0, 0.11, -0.32); g.add(sight);
+    return g;
+}
+
+function buildKnifeModel() {
+    const g = new THREE.Group();
+    const bladeMat  = new THREE.MeshStandardMaterial({ color: 0xc0c0c0, roughness: 0.3, metalness: 0.9 });
+    const handleMat = new THREE.MeshStandardMaterial({ color: 0x2a1a0a, roughness: 0.8 });
+    const guardMat  = new THREE.MeshStandardMaterial({ color: 0x3a3a3a, roughness: 0.6, metalness: 0.5 });
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.08, 0.32), bladeMat);
+    blade.position.z = -0.18; g.add(blade);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.10, 4), bladeMat);
+    tip.rotation.x = -Math.PI / 2; tip.position.z = -0.39; g.add(tip);
+    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.03), guardMat);
+    guard.position.z = -0.02; g.add(guard);
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.16), handleMat);
+    handle.position.z = 0.08; g.add(handle);
+    return g;
+}
+
+function buildHandsModel() {
+    const g = new THREE.Group();
+    const skinMat   = new THREE.MeshStandardMaterial({ color: 0xd4a574, roughness: 0.75 });
+    const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x4a5a3a, roughness: 0.9 });
+
+    const lSleeve = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.20), sleeveMat);
+    lSleeve.position.set(-0.20, -0.22, -0.20); g.add(lSleeve);
+    const lForearm = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.075, 0.22), skinMat);
+    lForearm.position.set(-0.20, -0.22, -0.41); g.add(lForearm);
+    const lFist = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.10, 0.12), skinMat);
+    lFist.position.set(-0.20, -0.22, -0.55); g.add(lFist);
+
+    const rSleeve = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.20), sleeveMat);
+    rSleeve.position.set(0.20, -0.22, -0.20); g.add(rSleeve);
+    const rForearm = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.075, 0.22), skinMat);
+    rForearm.position.set(0.20, -0.22, -0.41); g.add(rForearm);
+    const rFist = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.10, 0.12), skinMat);
+    rFist.position.set(0.20, -0.22, -0.55); g.add(rFist);
+
+    g.userData.rightForearm = rForearm;
+    g.userData.rightFist = rFist;
+    return g;
+}
+
+function buildBackpackModel() {
+    const g = new THREE.Group();
+    const mainMat   = new THREE.MeshStandardMaterial({ color: 0x7a5a3a, roughness: 0.9 });
+    const strapMat  = new THREE.MeshStandardMaterial({ color: 0x2a1a0a, roughness: 0.8 });
+    const pocketMat = new THREE.MeshStandardMaterial({ color: 0x5a3a1a, roughness: 0.9 });
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.8, 0.35), mainMat));
+    const flap = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.28, 0.37), strapMat);
+    flap.position.y = 0.30; g.add(flap);
+    const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 0.1), pocketMat);
+    pocket.position.set(0, -0.15, 0.20); g.add(pocket);
+    const s1 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.7, 0.05), strapMat);
+    s1.position.set(-0.2, 0, -0.18); g.add(s1);
+    const s2 = s1.clone(); s2.position.x = 0.2; g.add(s2);
+    return g;
+}
+
+function buildClothingModel() {
+    const g = new THREE.Group();
+    const vestMat  = new THREE.MeshStandardMaterial({ color: 0x4a5a3a, roughness: 0.85 });
+    const strapMat = new THREE.MeshStandardMaterial({ color: 0x2a3a1a, roughness: 0.9 });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.6, 0.25), vestMat);
+    g.add(body);
+    const strap1 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.3, 0.28), strapMat);
+    strap1.position.set(-0.15, 0.30, 0); g.add(strap1);
+    const strap2 = strap1.clone(); strap2.position.x = 0.15; g.add(strap2);
+    const pocket1 = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.15, 0.05), strapMat);
+    pocket1.position.set(-0.12, -0.15, 0.13); g.add(pocket1);
+    const pocket2 = pocket1.clone(); pocket2.position.x = 0.12; g.add(pocket2);
+    return g;
+}
+
+function buildAmmoModel(ammoType) {
+    const g = new THREE.Group();
+    const color = ammoType === 'rifle' ? 0xd97706 : 0x6b7280;
+    const bodyMat = new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.4 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.7 });
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, 0.10), bodyMat));
+    const rounds = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.05, 0.08), darkMat);
+    rounds.position.y = 0.14; g.add(rounds);
+    return g;
+}
+
+function buildMedModel() {
+    const g = new THREE.Group();
+    const boxMat   = new THREE.MeshStandardMaterial({ color: 0xf0f0f0, roughness: 0.7 });
+    const crossMat = new THREE.MeshStandardMaterial({ color: 0xff2222, roughness: 0.5 });
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.20, 0.28), boxMat));
+    const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.22, 0.04), crossMat);
+    c1.position.z = 0.145; g.add(c1);
+    const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.05, 0.04), crossMat);
+    c2.position.z = 0.145; g.add(c2);
+    return g;
+}
+
+function buildFoodModel() {
+    const g = new THREE.Group();
+    const canMat   = new THREE.MeshStandardMaterial({ color: 0xadb5bd, roughness: 0.4, metalness: 0.7 });
+    const labelMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.7 });
+    g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.30, 12), canMat));
+    g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.20, 12), labelMat));
+    return g;
+}
+
+function buildWaterBottleModel() {
+    const g = new THREE.Group();
+    const bottleMat = new THREE.MeshStandardMaterial({
+        color: 0x9ecbdd, roughness: 0.3, metalness: 0.1,
+        transparent: true, opacity: 0.75
+    });
+    const capMat = new THREE.MeshStandardMaterial({ color: 0x2a6a8a, roughness: 0.6 });
+    g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.10, 0.30, 12), bottleMat));
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.06, 8), bottleMat);
+    neck.position.y = 0.18; g.add(neck);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.04, 8), capMat);
+    cap.position.y = 0.22; g.add(cap);
+    return g;
+}
+
+/* ==========================================================================
+   ICON RENDERER
+   ========================================================================== */
+function initIconRenderer() {
+    iconRenderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+    iconRenderer.setSize(128, 128);
+    iconRenderer.setClearColor(0x000000, 0);
+    iconRenderer.setPixelRatio(1);
+    iconScene = new THREE.Scene();
+    iconScene.add(new THREE.AmbientLight(0xffffff, 0.85));
+    const l1 = new THREE.DirectionalLight(0xffffff, 0.9); l1.position.set(3, 5, 4); iconScene.add(l1);
+    const l2 = new THREE.DirectionalLight(0xffffff, 0.5); l2.position.set(-3, 2, -4); iconScene.add(l2);
+    iconCamera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
+}
+
+const ICON_BUILDERS = {
+    rifle: () => buildRifleModel(),
+    pistol: () => buildPistolModel(),
+    knife: () => buildKnifeModel(),
+    backpack: () => buildBackpackModel(),
+    clothing: () => buildClothingModel(),
+    ammo_rifle: () => buildAmmoModel('rifle'),
+    ammo_pistol: () => buildAmmoModel('pistol'),
+    med: () => buildMedModel(),
+    food: () => buildFoodModel(),
+    water_bottle: () => buildWaterBottleModel()
+};
+
+function renderModelIcon(modelName, view) {
+    const key = modelName + '_' + view;
+    if (iconCache[key] !== undefined) return iconCache[key];
+    const builder = ICON_BUILDERS[modelName];
+    if (!builder) { iconCache[key] = null; return null; }
+
+    const model = builder();
+    if (view === 'iso') model.rotation.set(0.5, 0.7, 0);
+    else model.rotation.set(0.15, 0.1, 0.05);
+
+    const box = new THREE.Box3().setFromObject(model);
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const maxDim = Math.max(size.x, size.y, size.z, 0.1);
+
+    model.position.set(-center.x, -center.y, -center.z);
+    iconScene.add(model);
+
+    const fov = iconCamera.fov * Math.PI / 180;
+    const dist = (maxDim / 2) / Math.tan(fov / 2) * 1.4;
+    if (view === 'iso') iconCamera.position.set(dist * 0.7, dist * 0.6, dist * 0.7);
+    else iconCamera.position.set(dist * 0.9, dist * 0.25, dist * 0.35);
+    iconCamera.lookAt(0, 0, 0);
+
+    iconRenderer.render(iconScene, iconCamera);
+    const url = iconRenderer.domElement.toDataURL('image/png');
+    iconScene.remove(model);
+    iconCache[key] = url;
+    return url;
+}
+
+function preloadIcons() {
+    ['rifle','pistol','knife','backpack','clothing','ammo_rifle','ammo_pistol','med','food','water_bottle']
+        .forEach(n => { renderModelIcon(n, 'iso'); renderModelIcon(n, 'side'); });
+}
+
+/* ==========================================================================
+   ITEMS
+   ========================================================================== */
+function createItem(type, subtype) {
+    if (type === 'weapon') {
+        const cfg = WEAPONS[subtype];
+        if (!cfg) return null;
+        return {
+            id: nextItemId++, name: cfg.name, type: 'weapon', subtype,
+            w: cfg.gridW, h: cfg.gridH, x: 0, y: 0, rotated: false, mag: cfg.magSize
+        };
+    }
+    if (type === 'med') return {
+        id: nextItemId++, name: 'Bandage', type: 'med',
+        w: 1, h: 1, x: 0, y: 0, rotated: false, count: 1, heal: 30
+    };
+    if (type === 'food') return {
+        id: nextItemId++, name: 'Beans', type: 'food',
+        w: 1, h: 1, x: 0, y: 0, rotated: false, count: 1, heal: 15
+    };
+    if (type === 'water_bottle') return {
+        id: nextItemId++, name: 'Water Bottle', type: 'water_item',
+        w: 1, h: 1, x: 0, y: 0, rotated: false, count: 1, heal: 40
+    };
+    if (type === 'ammo') {
+        const def = subtype === 'rifle' ? { name: 'Rifle Mag', rounds: 30 } : { name: 'Pistol Mag', rounds: 12 };
+        return {
+            id: nextItemId++, name: def.name, type: 'ammo', ammoType: subtype,
+            w: 1, h: 1, x: 0, y: 0, rotated: false, count: 1, rounds: def.rounds
+        };
+    }
+    if (type === 'backpack') {
+        const def = BACKPACK_DEFS.small;
+        return {
+            id: nextItemId++, name: def.name, type: 'backpack',
+            w: def.gridW, h: def.gridH, x: 0, y: 0, rotated: false,
+            extraRows: def.extraRows, bagKey: 'small'
+        };
+    }
+    if (type === 'clothing') {
+        const def = CLOTHING_DEFS.vest;
+        return {
+            id: nextItemId++, name: def.name, type: 'clothing',
+            w: def.gridW, h: def.gridH, x: 0, y: 0, rotated: false,
+            extraRows: def.extraRows, armor: def.armor, clothKey: 'vest'
+        };
+    }
+    return null;
+}
+
+function getCurrentRows() {
+    return BASE_ROWS
+        + (equippedBackpack ? equippedBackpack.extraRows : 0)
+        + (equippedClothing ? equippedClothing.extraRows : 0);
+}
+
+function getPlayerArmor() {
+    return equippedClothing ? equippedClothing.armor : 0;
+}
+
+function findFreeSpace(item) {
+    const rows = getCurrentRows();
+    const w = item.rotated ? item.h : item.w;
+    const h = item.rotated ? item.w : item.h;
+    for (let y = 0; y <= rows - h; y++)
+        for (let x = 0; x <= COLS - w; x++)
+            if (!wouldCollide(item, x, y, item.rotated)) return { x, y };
+    return null;
+}
+
+function wouldCollide(item, tx, ty, rotated) {
+    const rows = getCurrentRows();
+    const w = rotated ? item.h : item.w;
+    const h = rotated ? item.w : item.h;
+    if (tx < 0 || ty < 0 || tx + w > COLS || ty + h > rows) return true;
+    for (const other of inventoryItems) {
+        if (other === item) continue;
+        const ow = other.rotated ? other.h : other.w;
+        const oh = other.rotated ? other.w : other.h;
+        if (tx < other.x + ow && tx + w > other.x &&
+            ty < other.y + oh && ty + h > other.y) return true;
+    }
+    return false;
+}
+
+function placeInGrid(item) {
+    const free = findFreeSpace(item);
+    if (!free) return false;
+    item.x = free.x; item.y = free.y;
+    inventoryItems.push(item);
+    return true;
+}
+
+function removeFromGrid(item) {
+    const idx = inventoryItems.indexOf(item);
+    if (idx !== -1) inventoryItems.splice(idx, 1);
+}
+
+function iconKeyForItem(item) {
+    if (item.type === 'weapon') return item.subtype;
+    if (item.type === 'backpack') return 'backpack';
+    if (item.type === 'clothing') return 'clothing';
+    if (item.type === 'med') return 'med';
+    if (item.type === 'food') return 'food';
+    if (item.type === 'water_item') return 'water_bottle';
+    if (item.type === 'ammo') return 'ammo_' + item.ammoType;
+    return null;
+}
+
+/* ==========================================================================
+   HOTBAR UI
+   ========================================================================== */
+function buildHotbarUI() {
+    el.hotbar.innerHTML = '';
+    for (let i = 0; i < HOTBAR_SIZE; i++) {
+        const slot = document.createElement('div');
+        const isWeaponSlot = i < WEAPON_SLOTS;
+        slot.className = 'hotbar-slot'
+            + (i === selectedSlot ? ' active' : '')
+            + (isWeaponSlot ? ' weapon-slot' : '');
+        const item = hotbar[i];
+        if (item) {
+            const iconKey = iconKeyForItem(item);
+            const iconUrl = iconKey ? renderModelIcon(iconKey, 'iso') : null;
+            const isWpn = item.type === 'weapon';
+            let badge = '';
+            if (isWpn) badge = `<div class="hotbar-badge">${item.mag}</div>`;
+            else if (item.type === 'ammo') badge = `<div class="hotbar-badge">${item.rounds || item.count}</div>`;
+            else if (item.count !== undefined && item.count > 1) badge = `<div class="hotbar-badge">×${item.count}</div>`;
+            const tag = isWpn ? `<span class="weapon-tag">${item.subtype === 'heavy' ? 'HVY' : item.subtype === 'light' ? 'LGT' : 'MEL'}</span>` : '';
+            slot.innerHTML =
+                `<span class="hotbar-num">${i + 1}</span>` + tag +
+                (iconUrl ? `<div class="hotbar-icon" style="background-image:url('${iconUrl}')"></div>` : '') +
+                `<div class="hotbar-item-name">${item.name}</div>` + badge;
+        } else slot.innerHTML = `<span class="hotbar-num">${i + 1}</span>`;
+
+        slot.addEventListener('click', () => {
+            if (!inventoryOpen) return;
+            if (hotbar[i]) {
+                selectedSlot = i;
+                buildHotbarUI(); updateViewmodel(); updateHUD();
+            }
+        });
+        slot.addEventListener('contextmenu', (e) => {
+            if (!inventoryOpen) return;
+            e.preventDefault();
+            clearHotbarSlot(i);
+        });
+        el.hotbar.appendChild(slot);
+    }
+}
+
+/* Quick hotbar shown in inventory (slots 3-9) */
+function buildQuickHotbarUI() {
+    el.quickHotbar.innerHTML = '';
+    for (let i = WEAPON_SLOTS; i < HOTBAR_SIZE; i++) {
+        const slot = document.createElement('div');
+        slot.className = 'quick-slot' + (hotbar[i] ? ' filled' : '');
+        slot.dataset.slot = i;
+
+        const item = hotbar[i];
+        if (item) {
+            const iconKey = iconKeyForItem(item);
+            const iconUrl = iconKey ? renderModelIcon(iconKey, 'iso') : null;
+            slot.innerHTML =
+                `<span class="quick-num">${i + 1}</span>` +
+                (iconUrl ? `<div class="quick-icon" style="background-image:url('${iconUrl}')"></div>` : '') +
+                `<div class="quick-name">${item.name}</div>`;
+        } else {
+            slot.innerHTML = `<span class="quick-num">${i + 1}</span>`;
+        }
+
+        slot.addEventListener('click', () => {
+            if (hotbar[i]) {
+                hotbar[i] = null;
+                buildQuickHotbarUI(); buildHotbarUI(); updateViewmodel(); updateHUD();
+                toast(`Slot ${i + 1} cleared`);
+            }
+        });
+
+        el.quickHotbar.appendChild(slot);
+    }
+}
+
+/* ==========================================================================
+   INVENTORY UI
+   ========================================================================== */
+function buildInventoryUI() {
+    const rows = getCurrentRows();
+    el.grid.style.height = (rows * TILE) + 'px';
+    el.grid.innerHTML = '';
+
+    inventoryItems.forEach((item) => {
+        const itemEl = document.createElement('div');
+        itemEl.className = 'inventory-item ' + item.type;
+        const cw = item.rotated ? item.h : item.w;
+        const ch = item.rotated ? item.w : item.h;
+        itemEl.style.width = (cw * TILE - 2) + 'px';
+        itemEl.style.height = (ch * TILE - 2) + 'px';
+        itemEl.style.left = (item.x * TILE + 1) + 'px';
+        itemEl.style.top = (item.y * TILE + 1) + 'px';
+
+        const iconKey = iconKeyForItem(item);
+        const iconUrl = iconKey ? renderModelIcon(iconKey, 'side') : null;
+        if (iconUrl) itemEl.style.backgroundImage = `url('${iconUrl}')`;
+
+        let sub = '';
+        if (item.type === 'weapon') sub = `${item.mag}`;
+        else if (item.type === 'ammo') sub = `${item.rounds || item.count}`;
+        else if (item.count && item.count > 1) sub = `×${item.count}`;
+
+        let hotbarBadge = '';
+        for (let i = 0; i < hotbar.length; i++) {
+            if (hotbar[i] === item) { hotbarBadge = `<div class="hotbar-tag">#${i + 1}</div>`; break; }
+        }
+        itemEl.innerHTML = `${hotbarBadge}<div class="inv-label">${item.name}</div>${sub ? `<div class="item-count">${sub}</div>` : ''}`;
+
+        itemEl.addEventListener('mousedown', (e) => {
+            if (e.button === 0) startDrag(e, item);
+        });
+        itemEl.addEventListener('dblclick', (e) => {
+            e.preventDefault();
+            quickEquip(item);
+        });
+        itemEl.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            handleRightClick(item);
+        });
+        el.grid.appendChild(itemEl);
+    });
+
+    /* Equipment slots */
+    for (let i = 0; i < 4; i++) {
+        const slotEl = document.getElementById(`equip-slot-${i}`);
+        const item = i === 0 || i === 1 ? hotbar[i] : i === 2 ? equippedBackpack : equippedClothing;
+        slotEl.innerHTML = '';
+        slotEl.style.backgroundImage = '';
+        if (item) {
+            slotEl.classList.add('filled');
+            const iconKey = iconKeyForItem(item);
+            const url = iconKey ? renderModelIcon(iconKey, 'side') : null;
+            if (url) {
+                slotEl.style.backgroundImage = `url('${url}')`;
+                slotEl.style.backgroundSize = '40%';
+                slotEl.innerHTML = `<div style="font-size:10px; font-weight:600; position:absolute; bottom:2px;">${item.name}</div>`;
+            }
+        } else {
+            slotEl.classList.remove('filled');
+            slotEl.innerHTML = `<span style="font-size:10px; color:var(--text-dim);">Empty</span>`;
+        }
+    }
+}
+
+function startDrag(e, item) {
+    draggedItem = item;
+    currentRotation = item.rotated;
+    const rect = e.target.getBoundingClientRect();
+    dragOffsetX = e.clientX - rect.left;
+    dragOffsetY = e.clientY - rect.top;
+    document.addEventListener('mousemove', onDrag);
+    document.addEventListener('mouseup', stopDrag);
+}
+
+function onDrag(e) {
+    if (!draggedItem) return;
+
+    /* Highlight equip slots */
+    document.querySelectorAll('.equip-slot').forEach(el => el.classList.remove('drop-target'));
+    document.querySelectorAll('.quick-slot').forEach(el => el.classList.remove('drop-target'));
+
+    const elem = document.elementFromPoint(e.clientX, e.clientY);
+    if (elem) {
+        const equipEl = elem.closest('.equip-slot');
+        if (equipEl) {
+            const idx = parseInt(equipEl.id.split('-')[2]);
+            if (isCompatibleEquip(draggedItem, idx)) equipEl.classList.add('drop-target');
+        }
+        const quickEl = elem.closest('.quick-slot');
+        if (quickEl) {
+            if (draggedItem.type !== 'weapon') quickEl.classList.add('drop-target');
+        }
+    }
+
+    /* Grid movement (only if hovering over grid) */
+    const gridRect = el.grid.getBoundingClientRect();
+    if (e.clientX >= gridRect.left && e.clientX <= gridRect.right &&
+        e.clientY >= gridRect.top && e.clientY <= gridRect.bottom) {
+        const rawX = e.clientX - gridRect.left - dragOffsetX;
+        const rawY = e.clientY - gridRect.top - dragOffsetY;
+        const tx = Math.round(rawX / TILE);
+        const ty = Math.round(rawY / TILE);
+        if (!wouldCollide(draggedItem, tx, ty, currentRotation)) {
+            draggedItem.x = Math.max(0, Math.min(COLS - 1, tx));
+            draggedItem.y = Math.max(0, Math.min(getCurrentRows() - 1, ty));
+            buildInventoryUI();
+        }
+    }
+}
+
+function isCompatibleEquip(item, slotIdx) {
+    if (slotIdx === 0) return item.type === 'weapon' && WEAPONS[item.subtype].subtype === 'heavy';
+    if (slotIdx === 1) return item.type === 'weapon' && WEAPONS[item.subtype].subtype !== 'heavy';
+    if (slotIdx === 2) return item.type === 'backpack';
+    if (slotIdx === 3) return item.type === 'clothing';
+    return false;
+}
+
+function stopDrag(e) {
+    document.querySelectorAll('.equip-slot').forEach(el => el.classList.remove('drop-target'));
+    document.querySelectorAll('.quick-slot').forEach(el => el.classList.remove('drop-target'));
+
+    if (draggedItem && e) {
+        const elem = document.elementFromPoint(e.clientX, e.clientY);
+        if (elem) {
+            const equipEl = elem.closest('.equip-slot');
+            if (equipEl) {
+                const idx = parseInt(equipEl.id.split('-')[2]);
+                if (isCompatibleEquip(draggedItem, idx)) {
+                    if (idx === 0 || idx === 1) equipWeapon(draggedItem, idx);
+                    else if (idx === 2) equipBackpack(draggedItem);
+                    else if (idx === 3) equipClothing(draggedItem);
+                } else {
+                    toast('Wrong slot for ' + draggedItem.name);
+                }
+                draggedItem = null;
+                document.removeEventListener('mousemove', onDrag);
+                document.removeEventListener('mouseup', stopDrag);
+                return;
+            }
+            const quickEl = elem.closest('.quick-slot');
+            if (quickEl) {
+                const slotIdx = parseInt(quickEl.dataset.slot);
+                if (draggedItem.type === 'weapon') {
+                    toast('Weapons go in equip slots only');
+                } else {
+                    /* If slot is occupied, swap: put old back in inventory */
+                    /*const old = hotbar[slotIdx];
+                    if (old && old !== draggedItem) {*/
+                        /* Remove dragged from inventory, place old in its spot */
+                        /*removeFromGrid(draggedItem);
+                        old.x = draggedItem.x;
+                        old.y = draggedItem.y;
+                        inventoryItems.push(old);
+                    } else {
+                        removeFromGrid(draggedItem);
+                    }*/
+                    hotbar[slotIdx] = draggedItem;
+                    buildHotbarUI(); buildQuickHotbarUI(); buildInventoryUI();
+                    updateViewmodel(); updateHUD();
+                    toast(`${draggedItem.name} → slot ${slotIdx + 1}`);
+                }
+                draggedItem = null;
+                document.removeEventListener('mousemove', onDrag);
+                document.removeEventListener('mouseup', stopDrag);
+                return;
+            }
+        }
+    }
+
+    draggedItem = null;
+    document.removeEventListener('mousemove', onDrag);
+    document.removeEventListener('mouseup', stopDrag);
+}
+
+/* Double-click equip */
+function quickEquip(item) {
+    if (item.type === 'weapon') {
+        const cfg = WEAPONS[item.subtype];
+        const prefSlot = cfg.subtype === 'heavy' ? 0 : 1;
+        if (!hotbar[prefSlot] || hotbar[prefSlot] === item) equipWeapon(item, prefSlot);
+        else toast(`Slot ${prefSlot + 1} occupied`);
+    } else if (item.type === 'backpack') {
+        if (!equippedBackpack) equipBackpack(item);
+        else toast('Backpack already equipped');
+    } else if (item.type === 'clothing') {
+        if (!equippedClothing) equipClothing(item);
+        else toast('Clothing already equipped');
+    } else if (item.type === 'med' || item.type === 'food' || item.type === 'water_item') {
+        useConsumable(item);
+    }
+}
+
+/* Right-click: assign to leftmost free hotbar slot, or unassign if already assigned. Double-right-click drops. */
+function handleRightClick(item) {
+    const now = Date.now();
+
+    /* Double right-click = drop */
+    if (lastRightClick.item === item && (now - lastRightClick.time) < 400) {
+        const slot = hotbar.indexOf(item);
+        if (slot >= WEAPON_SLOTS) hotbar[slot] = null;
+        lastRightClick = { item: null, time: 0 };
+        dropItemToGround(item);
+        return;
+    }
+    lastRightClick = { item, time: now };
+
+    /* Single right-click = toggle auto-assign */
+    const existingSlot = hotbar.indexOf(item);
+    if (existingSlot >= WEAPON_SLOTS) {
+        hotbar[existingSlot] = null;
+        toast(`${item.name} removed from slot ${existingSlot + 1}`);
+    } else if (existingSlot === 0 || existingSlot === 1) {
+        toast(`${item.name} is equipped - use inventory to swap`);
+    } else {
+        /* Auto-assign to leftmost free slot 3-9 */
+        if (item.type === 'weapon') {
+            toast('Weapons use the equip slots - double-click to equip');
+        } else {
+            let assigned = false;
+            for (let i = WEAPON_SLOTS; i < HOTBAR_SIZE; i++) {
+                if (!hotbar[i]) {
+                    hotbar[i] = item;
+                    toast(`${item.name} → slot ${i + 1}`);
+                    assigned = true;
+                    break;
+                }
+            }
+            if (!assigned) toast('Hotbar full - clear a slot first');
+        }
+    }
+
+    buildHotbarUI();
+    buildQuickHotbarUI();
+    buildInventoryUI();
+    updateViewmodel();
+    updateHUD();
+}
+
+/* ==========================================================================
+   EQUIP / UNEQUIP
+   ========================================================================== */
+function equipWeapon(item, slotIndex) {
+    if (item.type !== 'weapon') return;
+    const cfg = WEAPONS[item.subtype];
+    if (cfg.subtype === 'heavy' && slotIndex !== 0) { toast('Heavy → slot 1'); return; }
+    if (cfg.subtype !== 'heavy' && slotIndex !== 1) { toast('Light/melee → slot 2'); return; }
+    if (hotbar[slotIndex] && hotbar[slotIndex] !== item) {
+        if (!placeInGrid(hotbar[slotIndex])) { toast('Inventory full'); return; }
+    }
+    removeFromGrid(item);
+    hotbar[slotIndex] = item;
+    selectedSlot = slotIndex;
+    buildInventoryUI(); buildHotbarUI(); buildQuickHotbarUI();
+    updateViewmodel(); updateHUD();
+    toast(`${item.name} → slot ${slotIndex + 1}`);
+}
+
+function equipBackpack(item) {
+    if (item.type !== 'backpack') return;
+    if (equippedBackpack && !placeInGrid(equippedBackpack)) { toast('Inventory full'); return; }
+    removeFromGrid(item);
+    equippedBackpack = item;
+    buildInventoryUI(); buildHotbarUI(); buildQuickHotbarUI(); updateHUD();
+    toast('Backpack equipped');
+}
+
+function equipClothing(item) {
+    if (item.type !== 'clothing') return;
+    if (equippedClothing && !placeInGrid(equippedClothing)) { toast('Inventory full'); return; }
+    removeFromGrid(item);
+    equippedClothing = item;
+    buildInventoryUI(); buildHotbarUI(); buildQuickHotbarUI(); updateHUD();
+    toast('Clothing equipped - +' + item.armor + ' armor');
+}
+
+function unequipWeapon(slotIndex) {
+    const item = hotbar[slotIndex];
+    if (!item) return;
+    if (!placeInGrid(item)) { toast('Inventory full'); return; }
+    hotbar[slotIndex] = null;
+    if (selectedSlot === slotIndex) {
+        for (let i = 0; i < HOTBAR_SIZE; i++) if (hotbar[i]) { selectedSlot = i; break; }
+    }
+    buildInventoryUI(); buildHotbarUI(); buildQuickHotbarUI();
+    updateViewmodel(); updateHUD();
+}
+
+/* FIXED: Unequip backpack - drop everything in backpack rows instead of blocking */
+function unequipBackpack() {
+    if (!equippedBackpack) return;
+    const backpack = equippedBackpack;
+    const baseRowsEnd = BASE_ROWS + (equippedClothing ? equippedClothing.extraRows : 0);
+    const totalRowsWithBag = baseRowsEnd + backpack.extraRows;
+
+    /* Drop all items that sit in the backpack-only rows (below baseRowsEnd) */
+    const itemsToDrop = [];
+    for (let i = inventoryItems.length - 1; i >= 0; i--) {
+        const it = inventoryItems[i];
+        const ih = it.rotated ? it.w : it.h;
+        if (it.y + ih > baseRowsEnd) {
+            itemsToDrop.push(it);
+            inventoryItems.splice(i, 1);
+        }
+    }
+
+    /* Move the backpack itself back to inventory (if space) or drop it */
+    equippedBackpack = null;
+
+    /* Now try to place back - first try inventory, else drop on floor */
+    if (!placeInGrid(backpack)) {
+        dropItemToGroundNoGrid(backpack);
+    }
+
+    /* Drop the extra items on the ground */
+    itemsToDrop.forEach(it => {
+        dropItemToGroundNoGrid(it);
+    });
+
+    buildInventoryUI(); buildHotbarUI(); buildQuickHotbarUI();
+    updateViewmodel(); updateHUD();
+
+    if (itemsToDrop.length > 0)
+        toast(`Backpack removed - ${itemsToDrop.length} item(s) dropped`);
+    else
+        toast('Backpack removed');
+}
+
+function unequipClothing() {
+    if (!equippedClothing) return;
+    const clothing = equippedClothing;
+    const baseRowsEnd = BASE_ROWS;
+    const totalRowsWithClothing = baseRowsEnd + clothing.extraRows;
+
+    const itemsToDrop = [];
+    /* Only drop items that live in the clothing-only rows when there's no backpack below */
+    for (let i = inventoryItems.length - 1; i >= 0; i--) {
+        const it = inventoryItems[i];
+        const ih = it.rotated ? it.w : it.h;
+        if (it.y + ih > baseRowsEnd && it.y + ih <= totalRowsWithClothing + (equippedBackpack ? equippedBackpack.extraRows : 0)) {
+            /* If backpack is present, only drop items in the clothing-specific band */
+            if (equippedBackpack) {
+                if (it.y >= baseRowsEnd && it.y < totalRowsWithClothing) {
+                    itemsToDrop.push(it);
+                    inventoryItems.splice(i, 1);
+                }
+            } else {
+                itemsToDrop.push(it);
+                inventoryItems.splice(i, 1);
+            }
+        }
+    }
+
+    equippedClothing = null;
+
+    if (!placeInGrid(clothing)) dropItemToGroundNoGrid(clothing);
+    itemsToDrop.forEach(it => dropItemToGroundNoGrid(it));
+
+    buildInventoryUI(); buildHotbarUI(); buildQuickHotbarUI(); updateHUD();
+
+    if (itemsToDrop.length > 0)
+        toast(`Clothing removed - ${itemsToDrop.length} item(s) dropped`);
+    else
+        toast('Clothing removed');
+}
+
+function clearHotbarSlot(idx) {
+    if (!hotbar[idx]) return;
+    if (idx < 2) unequipWeapon(idx);
+    else {
+        hotbar[idx] = null;
+        buildHotbarUI(); buildQuickHotbarUI(); buildInventoryUI();
+        updateViewmodel(); updateHUD();
+    }
+}
+
+/* Drop item to ground */
+function dropItemToGround(item) {
+    removeFromGrid(item);
+    for (let i = 0; i < hotbar.length; i++) if (hotbar[i] === item) hotbar[i] = null;
+    if (equippedBackpack === item) equippedBackpack = null;
+    if (equippedClothing === item) equippedClothing = null;
+
+    dropItemToGroundNoGrid(item);
+
+    buildInventoryUI(); buildHotbarUI(); buildQuickHotbarUI();
+    updateViewmodel(); updateHUD();
+    toast(`${item.name} dropped`);
+}
+
+/* Drop item that's already out of inventory (used for unequip flows) */
+function dropItemToGroundNoGrid(item) {
+    let kind;
+    if (item.type === 'weapon') kind = item.subtype;
+    else if (item.type === 'ammo') kind = 'ammo_' + item.ammoType;
+    else if (item.type === 'backpack') kind = 'backpack';
+    else if (item.type === 'clothing') kind = 'clothing';
+    else if (item.type === 'water_item') kind = 'water_bottle';
+    else kind = item.type;
+
+    const dropX = player.position.x + (Math.random() - 0.5) * 2.0;
+    const dropZ = player.position.z + (Math.random() - 0.5) * 2.0;
+    /* Preserve mag count for weapons */
+    const magVal = item.type === 'weapon' ? item.mag : undefined;
+    const roundsVal = item.type === 'ammo' ? item.rounds : undefined;
+    spawnWorldItemAt(kind, dropX, dropZ, undefined, magVal, roundsVal);
+}
+
+/* ==========================================================================
+   HUD
+   ========================================================================== */
+let toastTimer = null;
+function toast(msg) {
+    el.toast.textContent = msg;
+    el.toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.toast.classList.remove('show'), 1800);
+}
+
+function getCurrentPoints() {
+    /* Use survivedSeconds, NOT Date.now() difference, so closing browser doesn't inflate */
+    return `${Math.floor(player.survivedSeconds + player.kills * 10)}pts`;
+}
+
+function getCurrentTime() {
+    const totalSeconds = Math.floor(player.survivedSeconds);
+
+    const days = Math.floor(totalSeconds / 86400);
+    const hours = Math.floor((totalSeconds % 86400) / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+
+    let time = '';
+
+    if (days > 0) time += `${days}d`;
+    if (hours > 0) time += `${hours}h`;
+    if (minutes > 0) time += `${minutes}m`;
+    if (seconds > 0 || time.length === 0) time += `${seconds.toString().padStart(2, '0')}s`;
+
+    return time;
+}
+function updateHUD() {
+    const hpPct = (player.health / player.maxHealth) * 100;
+    const armor = getPlayerArmor();
+    const armorPct = Math.min(100, armor);
+
+    el.hp.style.width = hpPct + '%';
+    el.stam.style.width = player.stamina + '%';
+    el.food.style.width = player.food + '%';
+    el.water.style.width = player.water + '%';
+    el.armor.style.width = armorPct + '%';
+    el.hpPct.textContent = Math.ceil(hpPct);
+    el.stamPct.textContent = Math.ceil(player.stamina);
+    el.foodPct.textContent = Math.ceil(player.food);
+    el.waterPct.textContent = Math.ceil(player.water);
+    el.armorPct.textContent = Math.ceil(armorPct);
+
+    if (el.invHp) {
+        el.invHp.style.width = hpPct + '%';
+        el.invStam.style.width = player.stamina + '%';
+        el.invFood.style.width = player.food + '%';
+        el.invWater.style.width = player.water + '%';
+        el.invArmor.style.width = armorPct + '%';
+        el.invHpVal.textContent = Math.ceil(hpPct);
+        el.invStamVal.textContent = Math.ceil(player.stamina);
+        el.invFoodVal.textContent = Math.ceil(player.food);
+        el.invWaterVal.textContent = Math.ceil(player.water);
+        el.invArmorVal.textContent = Math.ceil(armorPct);
+    }
+
+    el.score.textContent = player.kills;
+    el.points.textContent = getCurrentPoints();
+    el.waveNum.textContent = currentWave;
+
+    const item = hotbar[selectedSlot];
+    if (item && item.type === 'weapon') {
+        const cfg = WEAPONS[item.subtype];
+        el.weaponInfo.style.display = 'block';
+        el.weaponName.textContent = cfg.name;
+        if (cfg.subtype === 'melee') {
+            el.ammoLine.innerHTML = `∞ <span class="res">melee</span>`;
+            el.reloadWrap.style.display = 'none';
+        } else if (player.reloading) {
+            el.ammoLine.innerHTML = `RELOADING…`;
+            el.reloadWrap.style.display = 'block';
+        } else {
+            const magCount = countMagsInInventory(cfg.ammoType);
+            el.ammoLine.innerHTML = `${item.mag} <span class="res">/ ${magCount} mags</span>`;
+            el.reloadWrap.style.display = 'none';
+        }
+    } else {
+        el.weaponInfo.style.display = 'none';
+    }
+}
+
+function countMagsInInventory(ammoType) {
+    let total = 0;
+    for (const it of inventoryItems)
+        if (it.type === 'ammo' && it.ammoType === ammoType && it.rounds > 0) total++;
+    return total;
+}
+
+function updateViewmodel() {
+    if (viewRifle) viewRifle.visible = false;
+    if (viewPistol) viewPistol.visible = false;
+    if (viewKnife) viewKnife.visible = false;
+    if (viewHands) viewHands.visible = false;
+    if (viewBean) viewBean.visible = false;
+    if (viewWater) viewWater.visible = false;
+    if (viewBandage) viewBandage.visible = false;
+    currentViewmodel = null;
+    currentIsHands = false;
+    currentHeldType = null;
+
+    const item = hotbar[selectedSlot];
+    if (!item) {
+        if (viewHands) { viewHands.visible = true; currentIsHands = true; currentHeldType = 'hands'; }
+        return;
+    }
+
+    if (item.type === 'weapon') {
+        const cfg = WEAPONS[item.subtype];
+        if (cfg.subtype === 'heavy') {
+            viewRifle.visible = true; currentViewmodel = viewRifle;
+            if (muzzleFlash.parent) muzzleFlash.parent.remove(muzzleFlash);
+            viewRifle.add(muzzleFlash); muzzleFlash.position.set(0, 0.02, -1.15);
+            currentHeldType = 'rifle';
+        } else if (cfg.subtype === 'light') {
+            viewPistol.visible = true; currentViewmodel = viewPistol;
+            if (muzzleFlash.parent) muzzleFlash.parent.remove(muzzleFlash);
+            viewPistol.add(muzzleFlash); muzzleFlash.position.set(0, 0.02, -0.78);
+            currentHeldType = 'pistol';
+        } else if (cfg.subtype === 'melee') {
+            viewKnife.visible = true; currentViewmodel = viewKnife;
+            currentHeldType = 'knife';
+        }
+        return;
+    }
+
+    /* Non-weapon held items - show them in hand */
+    if (item.type === 'food') {
+        viewBean.visible = true;
+        currentHeldType = 'food';
+    } else if (item.type === 'water_item') {
+        viewWater.visible = true;
+        currentHeldType = 'water';
+    } else if (item.type === 'med') {
+        viewBandage.visible = true;
+        currentHeldType = 'med';
+    } else {
+        /* Ammo, backpack, clothing - fall back to hands */
+        if (viewHands) { viewHands.visible = true; currentIsHands = true; currentHeldType = 'hands'; }
+    }
+}
+
+/* ==========================================================================
+   PAUSE
+   ========================================================================== */
+function pauseGame() {
+    if (isPaused || gameOver) return;
+    isPaused = true;
+    pausedAt = Date.now();
+
+    const hpPct = (player.health / player.maxHealth) * 100;
+    const armor = getPlayerArmor();
+
+    document.getElementById('pause-hp-bar').style.width = hpPct + '%';
+    document.getElementById('pause-stam-bar').style.width = player.stamina + '%';
+    document.getElementById('pause-food-bar').style.width = player.food + '%';
+    document.getElementById('pause-water-bar').style.width = player.water + '%';
+    document.getElementById('pause-armor-bar').style.width = Math.min(100, armor) + '%';
+    document.getElementById('pause-hp-val').textContent = Math.ceil(hpPct) + '%';
+    document.getElementById('pause-stam-val').textContent = Math.ceil(player.stamina) + '%';
+    document.getElementById('pause-food-val').textContent = Math.ceil(player.food) + '%';
+    document.getElementById('pause-water-val').textContent = Math.ceil(player.water) + '%';
+    document.getElementById('pause-armor-val').textContent = Math.ceil(armor);
+
+    document.getElementById('pause-wave').textContent = currentWave;
+    document.getElementById('pause-kills').textContent = player.kills;
+    document.getElementById('pause-time').textContent = getCurrentTime();
+    document.getElementById('pause-points').textContent = getCurrentPoints();
+
+    el.pauseScreen.style.display = 'flex';
+    if (document.exitPointerLock) document.exitPointerLock();
+}
+
+function resumeGame() {
+    if (!isPaused) return;
+    const pauseDuration = Date.now() - pausedAt;
+
+    waveStartTime += pauseDuration;
+    player.nextFire += pauseDuration;
+    player.nextUse += pauseDuration;
+    if (player.reloading) player.reloadEnd += pauseDuration;
+    zombies.forEach(z => {
+        z.nextAttack += pauseDuration;
+        if (z.windupStart) z.windupStart += pauseDuration;
+        if (z.recoverStart) z.recoverStart += pauseDuration;
+        if (z.stunStart) z.stunStart += pauseDuration;
+        if (z.spitStart) z.spitStart += pauseDuration;
+    });
+    worldItems.forEach(w => { if (w.despawnAt) w.despawnAt += pauseDuration; });
+
+    isPaused = false;
+    el.pauseScreen.style.display = 'none';
+    requestLock();
+}
+
+/* ==========================================================================
+   INPUT
+   ========================================================================== */
+function requestLock() {
+    try {
+        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+            document.documentElement.requestFullscreen().catch(() => {});
+        }
+        const p = renderer.domElement.requestPointerLock();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch (e) {}
+}
+
+function onPointerLockChange() {
+    isPointerLocked = document.pointerLockElement === renderer.domElement;
+    if (!isPointerLocked) {
+        mouseDown = false;
+        if (!isPaused && !inventoryOpen && !gameOver) pauseGame();
+    }
+}
+
+function onMouseMove(e) {
+    if (!isPointerLocked || inventoryOpen || gameOver || isPaused) return;
+    yaw -= (e.movementX || 0) * 0.0022;
+    pitch -= (e.movementY || 0) * 0.0022;
+    const lim = Math.PI / 2 - 0.02;
+    pitch = Math.max(-lim, Math.min(lim, pitch));
+}
+
+function onMouseDown(e) {
+    ensureAudio();
+    if (gameOver || inventoryOpen || isPaused) return;
+    if (!isPointerLocked) {
+        if (e.target === renderer.domElement) requestLock();
+        return;
+    }
+    if (e.button === 0) {
+        mouseDown = true;
+        tryAttack(performance.now());
+    }
+}
+
+function onMouseUp(e) { if (e.button === 0) mouseDown = false; }
+function onContextMenu(e) { if (inventoryOpen || isPointerLocked) e.preventDefault(); }
+
+function onWheel(e) {
+    if (inventoryOpen || gameOver || isPaused) return;
+    e.preventDefault();
+    if (e.deltaY > 0) {
+        selectedSlot = (selectedSlot + 1) % HOTBAR_SIZE;
+    } else {
+        selectedSlot = (selectedSlot - 1 + HOTBAR_SIZE) % HOTBAR_SIZE;
+    }
+    buildHotbarUI(); updateViewmodel(); updateHUD();
+}
+
+function onKeyDown(e) {
+    ensureAudio();
+
+    /* FIX: hard block ALL dangerous browser shortcuts while playing */
+    if (!inventoryOpen && !isPaused && !gameOver) {
+        if (e.ctrlKey || e.metaKey) {
+            /* Block every modifier combo - physical key blocking is best-effort */
+            if (['KeyW','KeyF','KeyS','KeyP','KeyO','KeyN','KeyT','KeyR','Equal','Minus','Digit0',
+                 'Digit1','Digit2','Digit3','Digit4','Digit5','Digit6','Digit7','Digit8','Digit9'].includes(e.code)) {
+                e.preventDefault();
+                e.stopPropagation();
+                return false;
+            }
+        }
+    }
+
+    if (e.code === 'Tab') {
+        e.preventDefault();
+        if (!isPaused && !gameOver) toggleInventory();
+        return;
+    }
+
+    if (e.code === 'KeyP' && !inventoryOpen && !gameOver) {
+        if (isPaused) resumeGame();
+        else pauseGame();
+        return;
+    }
+
+    if (e.code === 'Escape') {
+        if (inventoryOpen) { toggleInventory(); return; }
+        if (isPaused) { resumeGame(); return; }
+        return;
+    }
+
+    if (gameOver || isPaused) return;
+
+    if (!e.repeat) {
+        if (e.code === 'KeyI') { toggleInventory(); return; }
+        if (e.code === 'KeyR') {
+            if (inventoryOpen && draggedItem) {
+                const newRot = !currentRotation;
+                if (!wouldCollide(draggedItem, draggedItem.x, draggedItem.y, newRot)) {
+                    currentRotation = newRot;
+                    draggedItem.rotated = newRot;
+                    buildInventoryUI();
+                } else toast("Can't rotate here - no room");
+            } else startReload();
+            return;
+        }
+        if (e.code === 'KeyF') { tryPickup(); return; }
+        if (e.code === 'KeyQ') { dropHeldItem(); return; }
+        if (e.code.startsWith('Digit')) {
+            const n = parseInt(e.code.slice(5), 10);
+            if (n >= 1 && n <= HOTBAR_SIZE) {
+                selectedSlot = n - 1;
+                buildHotbarUI(); updateViewmodel(); updateHUD();
+            }
+        }
+    }
+    keys[e.code] = true;
+}
+
+function onKeyUp(e) { keys[e.code] = false; }
+
+/* Q key - drop held item */
+function dropHeldItem() {
+    if (inventoryOpen || gameOver || isPaused) return;
+    const item = hotbar[selectedSlot];
+    if (!item) return;
+    hotbar[selectedSlot] = null;
+
+    let kind;
+    if (item.type === 'weapon') kind = item.subtype;
+    else if (item.type === 'ammo') kind = 'ammo_' + item.ammoType;
+    else if (item.type === 'backpack') kind = 'backpack';
+    else if (item.type === 'clothing') kind = 'clothing';
+    else if (item.type === 'water_item') kind = 'water_bottle';
+    else kind = item.type;
+
+    const dropX = player.position.x + (Math.random() - 0.5) * 1.5;
+    const dropZ = player.position.z + (Math.random() - 0.5) * 1.5;
+    const magVal = item.type === 'weapon' ? item.mag : undefined;
+    const roundsVal = item.type === 'ammo' ? item.rounds : undefined;
+    spawnWorldItemAt(kind, dropX, dropZ, undefined, magVal, roundsVal);
+
+    buildHotbarUI(); buildQuickHotbarUI(); updateViewmodel(); updateHUD();
+    toast(`Dropped ${item.name}`);
+}
+
+function onResize() {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    viewCamera.aspect = camera.aspect;
+    viewCamera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+}
+
+function toggleInventory() {
+    if (gameOver || isPaused) return;
+    inventoryOpen = !inventoryOpen;
+    mouseDown = false;
+    if (inventoryOpen) {
+        el.invScreen.style.display = 'flex';
+        document.body.classList.add('inv-open');
+        buildInventoryUI(); buildHotbarUI(); buildQuickHotbarUI();
+        if (document.exitPointerLock) document.exitPointerLock();
+    } else {
+        el.invScreen.style.display = 'none';
+        document.body.classList.remove('inv-open');
+        requestLock();
+    }
+}
+
+/* ==========================================================================
+   MOVEMENT
+   ========================================================================== */
+function updatePlayerMovement(delta) {
+    player.crouching = (keys['ControlLeft'] || keys['ControlRight'] || keys['KeyC']) && player.grounded;
+    const running = (keys['ShiftLeft'] || keys['ShiftRight']) && player.stamina > 5 && !player.crouching;
+    let speed = 5.5;
+    if (player.crouching) speed = 2.5;
+    else if (running) speed = 10.0;
+
+    const forwardX = -Math.sin(yaw), forwardZ = -Math.cos(yaw);
+    const rightX   =  Math.cos(yaw), rightZ   = -Math.sin(yaw);
+
+    let wx = 0, wz = 0;
+    if (keys['KeyW']) { wx += forwardX; wz += forwardZ; }
+    if (keys['KeyS']) { wx -= forwardX; wz -= forwardZ; }
+    if (keys['KeyD']) { wx += rightX;   wz += rightZ;   }
+    if (keys['KeyA']) { wx -= rightX;   wz -= rightZ;   }
+
+    const len = Math.hypot(wx, wz);
+    if (len > 0) { wx /= len; wz /= len; }
+
+    const smooth = 1 - Math.exp(-14 * delta);
+    player.velocity.x += (wx * speed - player.velocity.x) * smooth;
+    player.velocity.z += (wz * speed - player.velocity.z) * smooth;
+    player.position.x += player.velocity.x * delta;
+    player.position.z += player.velocity.z * delta;
+
+    if (keys['Space'] && player.grounded && !player.crouching) {
+        player.vy = 6.5; player.grounded = false;
+    }
+    player.vy -= 20 * delta;
+    player.position.y += player.vy * delta;
+    if (player.position.y <= 0) { player.position.y = 0; player.vy = 0; player.grounded = true; }
+
+    for (let i = 0; i < buildings.length; i++)
+        resolveCircleAABB(player.position, PLAYER_RADIUS, buildings[i].box);
+    for (let i = 0; i < obstacles.length; i++) {
+        const o = obstacles[i];
+        const dx = player.position.x - o.x, dz = player.position.z - o.z;
+        const d = Math.hypot(dx, dz), minD = PLAYER_RADIUS + o.r;
+        if (d < minD && d > 0.0001) {
+            const push = (minD - d) / d;
+            player.position.x += dx * push; player.position.z += dz * push;
+        }
+    }
+    const b = HALF_WORLD - 2;
+    player.position.x = Math.max(-b, Math.min(b, player.position.x));
+    player.position.z = Math.max(-b, Math.min(b, player.position.z));
+
+    if (running && (wx || wz)) player.stamina = Math.max(0, player.stamina - 18 * delta);
+    else player.stamina = Math.min(100, player.stamina + 22 * delta);
+
+    const moving = len > 0 && Math.hypot(player.velocity.x, player.velocity.z) > 0.5;
+    if (moving) {
+        bobTime += delta * (running ? 13 : 9);
+        bobOffset = Math.sin(bobTime) * (running ? 0.06 : 0.04);
+    } else bobOffset += (0 - bobOffset) * (1 - Math.exp(-10 * delta));
+}
+
+function resolveCircleAABB(pos, radius, box) {
+    const cx = Math.max(box.minX, Math.min(pos.x, box.maxX));
+    const cz = Math.max(box.minZ, Math.min(pos.z, box.maxZ));
+    const dx = pos.x - cx, dz = pos.z - cz;
+    const d2 = dx * dx + dz * dz;
+    if (d2 >= radius * radius) return;
+    if (d2 < 0.000001) {
+        const pl = pos.x - box.minX, pr = box.maxX - pos.x;
+        const pb = pos.z - box.minZ, pf = box.maxZ - pos.z;
+        const m = Math.min(pl, pr, pb, pf);
+        if (m === pl) pos.x = box.minX - radius;
+        else if (m === pr) pos.x = box.maxX + radius;
+        else if (m === pb) pos.z = box.minZ - radius;
+        else pos.z = box.maxZ + radius;
+    } else {
+        const d = Math.sqrt(d2);
+        const push = (radius - d) / d;
+        pos.x += dx * push; pos.z += dz * push;
+    }
+}
+
+/* ==========================================================================
+   ZOMBIES - including new types
+   ========================================================================== */
+function createZombieMesh(type) {
+    const group = new THREE.Group();
+    let skinColor = 0x7f9a72, clothColor = 0x33452f, darkColor = 0x1d2a1e;
+    if (type === 'purple')  { skinColor = 0x9a7ab8; clothColor = 0x5a3d7a; darkColor = 0x3a2a4a; }
+    else if (type === 'red')     { skinColor = 0xc67a7a; clothColor = 0x8a3a3a; darkColor = 0x5a2a2a; }
+    else if (type === 'fast')    { skinColor = 0x8ac7a0; clothColor = 0x3a5a4a; darkColor = 0x2a3a2a; }
+    else if (type === 'spitter') { skinColor = 0xc7e87a; clothColor = 0x5a7a2a; darkColor = 0x3a4a1a; }
+
+    const skinMat  = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.95 });
+    const clothMat = new THREE.MeshStandardMaterial({ color: clothColor, roughness: 0.95 });
+    const darkMat  = new THREE.MeshStandardMaterial({ color: darkColor, roughness: 0.95 });
+    const mats = [skinMat, clothMat, darkMat];
+
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.85, 0.34), clothMat);
+    torso.position.y = 1.15; torso.castShadow = true; group.add(torso);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.36, 0.36), skinMat);
+    head.position.y = 1.76; head.castShadow = true;
+    head.userData.isHead = true; group.add(head);
+
+    const armGeo = new THREE.BoxGeometry(0.16, 0.16, 0.72);
+    const armL = new THREE.Mesh(armGeo, skinMat);
+    armL.position.set(-0.38, 1.36, 0.30); armL.castShadow = true; group.add(armL);
+    const armR = new THREE.Mesh(armGeo, skinMat);
+    armR.position.set(0.38, 1.36, 0.30); armR.castShadow = true; group.add(armR);
+
+    const legGeo = new THREE.BoxGeometry(0.20, 0.72, 0.22);
+    const legL = new THREE.Mesh(legGeo, darkMat);
+    legL.position.set(-0.16, 0.36, 0); legL.castShadow = true; group.add(legL);
+    const legR = new THREE.Mesh(legGeo, darkMat);
+    legR.position.set(0.16, 0.36, 0); legR.castShadow = true; group.add(legR);
+
+    return { group, parts: { head, armL, armR, legL, legR, torso }, materials: mats };
+}
+
+function pickZombieType(wave) {
+    const r = Math.random();
+    if (wave >= 7 && r < 0.10) return 'spitter';
+    if (wave >= 6 && r < 0.25) return 'fast';
+    if (wave >= 5 && r < 0.40) return 'red';
+    if (wave >= 3 && r < 0.60) return 'purple';
+    return 'normal';
+}
+
+function spawnZombie(opts) {
+    opts = opts || {};
+    const type = opts.type || pickZombieType(currentWave);
+    const { group, parts, materials } = createZombieMesh(type);
+    const fromSave = !!opts.fromSave;
+
+    let hp = 100, damage = 8 + Math.floor(Math.random() * 5), speed = 1.9 + Math.random() * 1.5;
+    let windup = ZOMBIE_WINDUP;
+    let isSpitter = false;
+
+    if (type === 'purple') { hp = 250; damage = 10; speed = 1.5 + Math.random() * 1.0; }
+    else if (type === 'red')  { hp = 120; damage = 20; speed = 2.2 + Math.random() * 1.3; }
+    else if (type === 'fast') { hp = 80; damage = 12; speed = 4.5 + Math.random() * 1.5; windup = 300; }
+    else if (type === 'spitter') { hp = 160; damage = 8; speed = 1.4 + Math.random() * 0.8; isSpitter = true; }
+
+    let x, z;
+    if (opts.x !== undefined) { x = opts.x; z = opts.z; }
+    else {
+        let tries = 0;
+        do {
+            const ang = Math.random() * Math.PI * 2;
+            const dist = 28 + Math.random() * 40;
+            x = player.position.x + Math.cos(ang) * dist;
+            z = player.position.z + Math.sin(ang) * dist;
+            tries++;
+        } while (tries < 40 && (isBlocked(x, z, 1.5) ||
+            Math.hypot(x - player.position.x, z - player.position.z) < 22));
+    }
+    x = Math.max(-HALF_WORLD + 3, Math.min(HALF_WORLD - 3, x));
+    z = Math.max(-HALF_WORLD + 3, Math.min(HALF_WORLD - 3, z));
+
+    if (!fromSave) {
+        group.position.set(x, -2.5, z);
+        spawnDirtBurst(new THREE.Vector3(x, 0, z));
+    } else {
+        group.position.set(x, 0, z);
+    }
+    scene.add(group);
+
+    const zombie = {
+        type,
+        group, parts, materials,
+        hp: opts.hp !== undefined ? opts.hp : hp,
+        maxHp: opts.hp !== undefined ? opts.hp : hp,
+        speed: opts.speed !== undefined ? opts.speed : speed,
+        damage: opts.damage !== undefined ? opts.damage : damage,
+        customWindup: windup,
+        isSpitter,
+        nextAttack: 0, flashUntil: 0,
+        walkPhase: opts.walkPhase !== undefined ? opts.walkPhase : Math.random() * Math.PI * 2,
+        state: 'chase',
+        windupStart: 0,
+        recoverStart: 0,
+        stunStart: 0,
+        spitStart: 0,
+        rising: !fromSave,
+        riseStart: fromSave ? 0 : performance.now(),
+        dead: false
+    };
+    group.userData.zombieRef = zombie;
+    zombies.push(zombie);
+}
+
+function updateZombies(delta, now) {
+    for (let i = zombies.length - 1; i >= 0; i--) {
+        const z = zombies[i];
+        if (z.dead) continue;
+
+        if (z.rising) {
+            const t = Math.min(1, (now - z.riseStart) / 1200);
+            const ease = 1 - Math.pow(1 - t, 2);
+            z.group.position.y = -2.5 + ease * 2.5;
+            if (t >= 1) { z.rising = false; z.group.position.y = 0; }
+            continue;
+        }
+
+        const dx = player.position.x - z.group.position.x;
+        const dz = player.position.z - z.group.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.001) z.group.rotation.y = Math.atan2(dx, dz);
+
+        /* Spitter behavior: ranged attack when in ~10 units */
+        if (z.isSpitter) {
+            if (dist > 4 && dist < 12) {
+                /* Stop and prepare spit */
+                if (z.state !== 'spit_windup' && z.state !== 'spit_recover') {
+                    if (now - z.spitStart > 1500) {
+                        z.state = 'spit_windup';
+                        z.windupStart = now;
+                    }
+                }
+            }
+        }
+
+        /* --- State machine --- */
+        if (z.state === 'stunned') {
+            if (now - z.stunStart > ZOMBIE_STUN_TIME) {
+                z.state = 'chase';
+                z.parts.armL.rotation.x = 0;
+                z.parts.armR.rotation.x = 0;
+            }
+        } else if (z.state === 'spit_windup') {
+            const t = (now - z.windupStart) / 600;
+            z.parts.armL.rotation.x = -Math.min(1, t) * 1.0;
+            z.parts.armR.rotation.x = -Math.min(1, t) * 1.0;
+            if (t >= 1) {
+                /* Spawn projectile */
+                spawnSpitProjectile(z);
+                z.state = 'spit_recover';
+                z.recoverStart = now;
+                z.spitStart = now;
+            }
+        } else if (z.state === 'spit_recover') {
+            if (now - z.recoverStart > 800) {
+                z.state = 'chase';
+                z.parts.armL.rotation.x = 0;
+                z.parts.armR.rotation.x = 0;
+                z.spitStart = now;
+            }
+        } else if (z.state === 'windup') {
+            /* Check dodge */
+            if (dist > ZOMBIE_CANCEL_DIST) {
+                z.state = 'stunned';
+                z.stunStart = now;
+                z.parts.armL.rotation.x = 0;
+                z.parts.armR.rotation.x = 0;
+                /* toast('DODGED!'); */
+            } else if (now - z.windupStart >= z.customWindup) {
+                /* Strike */
+                if (dist <= ZOMBIE_ATTACK_DIST + 0.4) damagePlayer(z.damage);
+                z.state = 'recover';
+                z.recoverStart = now;
+                z.parts.armL.rotation.x = -1.2;
+                z.parts.armR.rotation.x = -1.2;
+            } else {
+                const t = (now - z.windupStart) / z.customWindup;
+                z.parts.armL.rotation.x = -Math.min(1, t) * 1.2;
+                z.parts.armR.rotation.x = -Math.min(1, t) * 1.2;
+            }
+        } else if (z.state === 'recover') {
+            if (now - z.recoverStart > ZOMBIE_RECOVERY) {
+                z.state = 'chase';
+                z.parts.armL.rotation.x = 0;
+                z.parts.armR.rotation.x = 0;
+            } else {
+                const t = (now - z.recoverStart) / ZOMBIE_RECOVERY;
+                z.parts.armL.rotation.x = -1.2 * (1 - t);
+                z.parts.armR.rotation.x = -1.2 * (1 - t);
+            }
+        } else { /* chase */
+            if (z.isSpitter) {
+                /* Spitter prefers ranged; only melee if very close */
+                if (dist > 3.5) {
+                    const nx = dx / dist, nz = dz / dist;
+                    z.group.position.x += nx * z.speed * delta;
+                    z.group.position.z += nz * z.speed * delta;
+                    z.walkPhase += delta * 5;
+                    const sw = Math.sin(z.walkPhase) * 0.35;
+                    z.parts.legL.rotation.x = sw; z.parts.legR.rotation.x = -sw;
+                } else {
+                    z.state = 'windup';
+                    z.windupStart = now;
+                }
+            } else if (dist > ZOMBIE_ATTACK_DIST) {
+                const nx = dx / dist, nz = dz / dist;
+                z.group.position.x += nx * z.speed * delta;
+                z.group.position.z += nz * z.speed * delta;
+                z.walkPhase += delta * 7;
+                const sw = Math.sin(z.walkPhase) * 0.35;
+                z.parts.legL.rotation.x = sw; z.parts.legR.rotation.x = -sw;
+                z.parts.armL.rotation.x = -0.25 + Math.sin(z.walkPhase) * 0.12;
+                z.parts.armR.rotation.x = -0.25 - Math.sin(z.walkPhase) * 0.12;
+                z.parts.torso.position.y = 1.15 + Math.abs(Math.sin(z.walkPhase)) * 0.05;
+            } else {
+                z.state = 'windup';
+                z.windupStart = now;
+            }
+            /* Clamp inside world + buildings */
+            for (let b = 0; b < buildings.length; b++)
+                resolveCircleAABB(z.group.position, 0.5, buildings[b].box);
+            z.group.position.x = Math.max(-HALF_WORLD + 2, Math.min(HALF_WORLD - 2, z.group.position.x));
+            z.group.position.z = Math.max(-HALF_WORLD + 2, Math.min(HALF_WORLD - 2, z.group.position.z));
+        }
+
+        /* Player collision */
+        const pdx = player.position.x - z.group.position.x;
+        const pdz = player.position.z - z.group.position.z;
+        const pdist = Math.hypot(pdx, pdz);
+        const minDist = PLAYER_RADIUS + 0.45;
+        if (pdist < minDist && pdist > 0.0001) {
+            const push = (minDist - pdist) / pdist;
+            player.position.x += pdx * push; player.position.z += pdz * push;
+        }
+
+        /* Zombie-zombie separation */
+        for (let j = i - 1; j >= 0; j--) {
+            const o = zombies[j];
+            if (o.dead || o.rising) continue;
+            const sx = z.group.position.x - o.group.position.x;
+            const sz = z.group.position.z - o.group.position.z;
+            const sd = Math.hypot(sx, sz);
+            if (sd < 0.9 && sd > 0.0001) {
+                const p = (0.9 - sd) / sd * 0.5;
+                z.group.position.x += sx * p; z.group.position.z += sz * p;
+                o.group.position.x -= sx * p; o.group.position.z -= sz * p;
+            }
+        }
+
+        if (z.flashUntil && now > z.flashUntil) {
+            z.flashUntil = 0;
+            for (let m = 0; m < z.materials.length; m++) z.materials[m].emissive.setHex(0x000000);
+        }
+    }
+}
+
+/* Spit projectile */
+function spawnSpitProjectile(z) {
+    const start = z.group.position.clone();
+    start.y = 1.4;
+    const dir = new THREE.Vector3(
+        player.position.x - start.x,
+        (player.position.y + 1.2) - start.y,
+        player.position.z - start.z
+    ).normalize();
+
+    const geo = new THREE.SphereGeometry(0.18, 8, 8);
+    const mat = new THREE.MeshStandardMaterial({
+        color: 0x9fe83a, emissive: 0x3a5a00, roughness: 0.5
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.copy(start);
+    scene.add(mesh);
+
+    effects.push({
+        obj: mesh, life: 2.5, maxLife: 2.5, type: 'spit',
+        vel: dir.multiplyScalar(14),
+        isProjectile: true
+    });
+}
+
+function damageZombie(z, amount, headshot) {
+    if (z.dead || z.rising) return;
+    z.hp -= amount;
+    z.flashUntil = performance.now() + 110;
+    for (let m = 0; m < z.materials.length; m++) z.materials[m].emissive.setHex(0x661111);
+    if (z.hp <= 0) {
+        z.dead = true;
+        const deathPos = z.group.position.clone();
+        deathPos.y = 1.2;
+        spawnBlood(deathPos);
+
+        const drop = rollZombieDrop(z.type);
+        if (drop) {
+            /* Spawn at zombie's feet */
+            spawnWorldItemAt(drop, z.group.position.x, z.group.position.z);
+        }
+
+        scene.remove(z.group);
+        z.group.traverse(o => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
+        const idx = zombies.indexOf(z);
+        if (idx !== -1) zombies.splice(idx, 1);
+        player.kills++;
+        updateHUD();
+        if (headshot) toast('HEADSHOT!');
+    }
+}
+
+/* FIX: much higher chance of "nothing" so loot stays manageable */
+function rollZombieDrop(ztype) {
+    const r = Math.random();
+    if (ztype === 'spitter' || ztype === 'purple' || ztype === 'red' || ztype === 'fast') {
+        /* Rare zombies drop better */
+        if (r < 0.55) return null;
+        if (r < 0.70) return 'med';
+        if (r < 0.82) return 'ammo_rifle';
+        if (r < 0.90) return 'food';
+        if (r < 0.95) return 'water_bottle';
+        if (r < 0.98) return 'clothing';
+        return 'rifle';
+    }
+    /* Normal zombie - most kill gives nothing */
+    if (r < 0.75) return null;
+    if (r < 0.82) return 'food';
+    if (r < 0.88) return 'water_bottle';
+    if (r < 0.93) return 'med';
+    if (r < 0.96) return 'ammo_pistol';
+    if (r < 0.98) return 'ammo_rifle';
+    if (r < 0.99) return 'pistol';
+    if (r < 0.996) return 'knife';
+    return 'rifle';
+}
+
+/* ==========================================================================
+   DAMAGE / DEATH
+   ========================================================================== */
+function damagePlayer(amount) {
+    if (gameOver) return;
+    const armor = getPlayerArmor();
+    const reduction = Math.min(0.30, armor / 300);
+    const finalDmg = Math.max(1, Math.round(amount * (1 - reduction)));
+    player.health = Math.max(0, player.health - finalDmg);
+    damageFlash = 1;
+    updateHUD();
+    if (player.health <= 0) triggerDeath();
+}
+
+function triggerDeath() {
+    gameOver = true; mouseDown = false;
+    if (document.exitPointerLock) document.exitPointerLock();
+
+    const points = getCurrentPoints();
+    const seconds = getCurrentTime();
+
+    document.getElementById('final-wave').textContent = currentWave;
+    document.getElementById('final-kills').textContent = player.kills;
+    document.getElementById('final-time').textContent = seconds;
+    document.getElementById('final-points').textContent = points;
+
+    let best = { wave: 1, kills: 0, seconds: 0, points: 0 };
+    try {
+        const raw = localStorage.getItem(BEST_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (typeof parsed === 'object' && parsed !== null) best = Object.assign(best, parsed);
+            else if (typeof parsed === 'number') best.points = parsed;
+        }
+    } catch (e) {}
+
+    if (points > (best.points || 0)) {
+        best = { wave: currentWave, kills: player.kills, seconds, points };
+        try { localStorage.setItem(BEST_KEY, JSON.stringify(best)); } catch (e) {}
+    }
+
+    document.getElementById('best-wave').textContent = best.wave || 1;
+    document.getElementById('best-kills').textContent = best.kills || 0;
+    document.getElementById('best-time').textContent = (best.seconds || 0) + 's';
+    document.getElementById('best-points').textContent = (best.points || 0) + 'pts';
+
+    el.deathScreen.style.display = 'flex';
+    try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
+}
+
+/* ==========================================================================
+   COMBAT
+   ========================================================================== */
+function tryAttack(now) {
+    const item = hotbar[selectedSlot];
+    if (!item) { firePunch(now); return; }
+    if (item.type === 'weapon') {
+        const cfg = WEAPONS[item.subtype];
+        if (player.reloading) return;
+        if (now < player.nextFire) return;
+        if (cfg.subtype === 'melee') { fireMelee(item, cfg, now); return; }
+        if (item.mag <= 0) {
+            if (now > player.nextFire + 200) {
+                player.nextFire = now + 350;
+                playDryFire();
+                toast('Empty - press [R] to reload');
+            }
+            return;
+        }
+        fire(item, cfg, now);
+    } else if (item.type === 'med' || item.type === 'food' || item.type === 'water_item') {
+        if (now < player.nextUse) return;
+        player.nextUse = now + 700;
+        useConsumable(item);
+    }
+}
+
+function firePunch(now) {
+    if (now < player.nextUse) return;
+    player.nextUse = now + 380;
+    if (viewHands) viewHands.userData.punchT = 0.18;
+    playShot('melee');
+
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    raycaster.set(camera.position, dir);
+    raycaster.far = 1.9;
+    const targets = zombies.filter(z => !z.rising).map(z => z.group);
+    const hits = raycaster.intersectObjects(targets, true);
+    if (hits.length) {
+        let obj = hits[0].object, zombie = null;
+        while (obj) {
+            if (obj.userData && obj.userData.zombieRef) { zombie = obj.userData.zombieRef; break; }
+            obj = obj.parent;
+        }
+        if (zombie) {
+            const hs = !!hits[0].object.userData.isHead;
+            /* Hands: 16 base, 24 on headshot */
+            damageZombie(zombie, 16 * (hs ? 1.5 : 1), hs);
+            el.crosshair.classList.add('hit');
+            setTimeout(() => el.crosshair.classList.remove('hit'), 110);
+        }
+    }
+}
+
+function fireMelee(item, cfg, now) {
+    player.nextFire = now + cfg.fireRate;
+    if (currentViewmodel) {
+        currentViewmodel.rotation.z = -0.6;
+        setTimeout(() => { if (currentViewmodel) currentViewmodel.rotation.z = 0; }, 150);
+    }
+    playShot('melee');
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    raycaster.set(camera.position, dir);
+    raycaster.far = cfg.range;
+    const targets = zombies.filter(z => !z.rising).map(z => z.group)
+        .concat(buildings.map(b => b.mesh));
+    const hits = raycaster.intersectObjects(targets, true);
+    if (hits.length) {
+        let obj = hits[0].object, zombie = null;
+        while (obj) {
+            if (obj.userData && obj.userData.zombieRef) { zombie = obj.userData.zombieRef; break; }
+            obj = obj.parent;
+        }
+        if (zombie) {
+            const hs = !!hits[0].object.userData.isHead;
+            damageZombie(zombie, cfg.damage * (hs ? cfg.headshotMult : 1), hs);
+            el.crosshair.classList.add('hit');
+            setTimeout(() => el.crosshair.classList.remove('hit'), 110);
+        } else spawnImpact(hits[0].point);
+    }
+}
+
+function fire(item, cfg, now) {
+    player.nextFire = now + cfg.fireRate;
+    item.mag--;
+    recoil += cfg.recoil;
+    if (muzzleFlash) {
+        muzzleFlash.visible = true;
+        muzzleFlash.rotation.z = Math.random() * Math.PI;
+        muzzleFlash.scale.setScalar(0.85 + Math.random() * 0.4);
+        setTimeout(() => { if (muzzleFlash) muzzleFlash.visible = false; }, 45);
+    }
+    if (currentViewmodel) currentViewmodel.position.z += 0.045;
+    playShot(cfg.subtype === 'heavy' ? 'rifle' : 'pistol');
+    updateHUD(); buildHotbarUI();
+
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    dir.x += (Math.random() - 0.5) * cfg.spread * 2;
+    dir.y += (Math.random() - 0.5) * cfg.spread * 2;
+    dir.z += (Math.random() - 0.5) * cfg.spread * 2;
+    dir.normalize();
+    raycaster.set(camera.position, dir);
+    raycaster.far = cfg.range;
+    const targets = zombies.filter(z => !z.rising).map(z => z.group)
+        .concat(buildings.map(b => b.mesh));
+    const hits = raycaster.intersectObjects(targets, true);
+    let endPoint = camera.position.clone().addScaledVector(dir, cfg.range);
+    let hit = false;
+    if (hits.length) {
+        endPoint = hits[0].point.clone();
+        let obj = hits[0].object, zombie = null;
+        while (obj) {
+            if (obj.userData && obj.userData.zombieRef) { zombie = obj.userData.zombieRef; break; }
+            obj = obj.parent;
+        }
+        if (zombie) {
+            hit = true;
+            const hs = !!hits[0].object.userData.isHead;
+            damageZombie(zombie, cfg.damage * (hs ? cfg.headshotMult : 1), hs);
+        } else spawnImpact(hits[0].point);
+    }
+    const muzzleWorld = camera.localToWorld(new THREE.Vector3(0.28, -0.18, -1.05));
+    spawnTracer(muzzleWorld, endPoint);
+    el.crosshair.classList.add('expanded');
+    clearTimeout(crosshairTimer);
+    crosshairTimer = setTimeout(() => el.crosshair.classList.remove('expanded'), 90);
+    if (hit) {
+        el.crosshair.classList.add('hit');
+        setTimeout(() => el.crosshair.classList.remove('hit'), 110);
+    }
+}
+
+function startReload() {
+    const item = hotbar[selectedSlot];
+    if (!item || item.type !== 'weapon') return;
+    const cfg = WEAPONS[item.subtype];
+    if (cfg.subtype === 'melee') return;
+    if (player.reloading) return;
+    if (item.mag >= cfg.magSize) return;
+    const magItem = inventoryItems.find(it => it.type === 'ammo' && it.ammoType === cfg.ammoType && it.rounds > 0);
+    if (!magItem) { toast('No magazines!'); return; }
+    player.reloading = true;
+    player.reloadEnd = performance.now() + cfg.reloadTime;
+    playReloadClick(); updateHUD();
+}
+
+function finishReload() {
+    player.reloading = false;
+    const item = hotbar[selectedSlot];
+    if (!item || item.type !== 'weapon') return;
+    const cfg = WEAPONS[item.subtype];
+    if (cfg.subtype === 'melee') return;
+    const magItem = inventoryItems.find(it => it.type === 'ammo' && it.ammoType === cfg.ammoType && it.rounds > 0);
+    if (!magItem) { updateHUD(); return; }
+    const oldRounds = item.mag;
+    const space = cfg.magSize - item.mag;
+    const take = Math.min(space, magItem.rounds);
+    item.mag += take;
+    magItem.rounds -= take;
+    if (magItem.rounds <= 0) removeFromGrid(magItem);
+    if (oldRounds > 0) {
+        const partial = {
+            id: nextItemId++, name: (cfg.ammoType === 'rifle' ? 'Rifle Mag' : 'Pistol Mag'),
+            type: 'ammo', ammoType: cfg.ammoType,
+            w: 1, h: 1, x: 0, y: 0, rotated: false, count: 1, rounds: oldRounds
+        };
+        if (!placeInGrid(partial)) toast('Old rounds lost');
+    }
+    buildInventoryUI(); buildHotbarUI(); updateHUD();
+}
+
+function useConsumable(item) {
+    if (item.type === 'med') {
+        if (player.health >= player.maxHealth) { toast('Health full'); return; }
+        player.health = Math.min(player.maxHealth, player.health + item.heal);
+        toast(`+${item.heal} HP`);
+    } else if (item.type === 'food') {
+        if (player.food >= 100) { toast('Not hungry'); return; }
+        player.food = Math.min(100, player.food + item.heal);
+        toast(`+${item.heal} Food`);
+    } else if (item.type === 'water_item') {
+        if (player.water >= 100) { toast('Not thirsty'); return; }
+        player.water = Math.min(100, player.water + item.heal);
+        toast(`+${item.heal} Water`);
+    }
+    item.count--;
+    if (item.count <= 0) {
+        /* Silently remove - don't toast "dropped" */
+        removeFromGrid(item);
+        for (let i = 0; i < hotbar.length; i++) if (hotbar[i] === item) hotbar[i] = null;
+        buildInventoryUI(); buildHotbarUI(); buildQuickHotbarUI(); updateViewmodel();
+    } else {
+        buildInventoryUI(); buildHotbarUI(); buildQuickHotbarUI();
+    }
+    updateHUD();
+}
+
+/* ==========================================================================
+   WORLD ITEMS
+   ========================================================================== */
+function createWorldItemMesh(kind) {
+    let mesh;
+    if (kind === 'ammo_rifle') { mesh = buildAmmoModel('rifle'); mesh.position.y = 0.20; }
+    else if (kind === 'ammo_pistol') { mesh = buildAmmoModel('pistol'); mesh.position.y = 0.20; }
+    else if (kind === 'med') { mesh = buildMedModel(); mesh.position.y = 0.15; }
+    else if (kind === 'food') { mesh = buildFoodModel(); mesh.position.y = 0.18; }
+    else if (kind === 'water_bottle') { mesh = buildWaterBottleModel(); mesh.position.y = 0.20; }
+    else if (kind === 'rifle') {
+        mesh = buildRifleModel();
+        mesh.scale.setScalar(0.75);
+        mesh.rotation.set(0, Math.random() * Math.PI * 2, 0);
+        mesh.position.y = 0.30;
+    } else if (kind === 'pistol') {
+        mesh = buildPistolModel();
+        mesh.scale.setScalar(0.85);
+        mesh.rotation.set(0, Math.random() * Math.PI * 2, 0);
+        mesh.position.y = 0.25;
+    } else if (kind === 'knife') {
+        mesh = buildKnifeModel();
+        mesh.rotation.set(0, Math.random() * Math.PI * 2, 0);
+        mesh.position.y = 0.20;
+    } else if (kind === 'backpack') {
+        mesh = buildBackpackModel();
+        mesh.scale.setScalar(0.7); mesh.position.y = 0.40;
+    } else if (kind === 'clothing') {
+        mesh = buildClothingModel();
+        mesh.scale.setScalar(0.8); mesh.position.y = 0.35;
+    } else {
+        mesh = buildFoodModel(); mesh.position.y = 0.18;
+    }
+    mesh.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    return mesh;
+}
+
+function spawnWorldItemAt(kind, x, z, despawnAt, mag, rounds) {
+    const mesh = createWorldItemMesh(kind);
+    const holder = new THREE.Group();
+    holder.add(mesh);
+    holder.position.set(x, 0, z);
+    scene.add(holder);
+
+    worldItems.push({
+        mesh: holder, inner: mesh, kind,
+        baseY: mesh.position.y,
+        phase: Math.random() * Math.PI * 2,
+        despawnAt: despawnAt || (Date.now() + ITEM_DESPAWN_MS),
+        /* FIX: preserve weapon mag count and ammo rounds */
+        savedMag: mag,
+        savedRounds: rounds
+    });
+}
+
+function spawnWorldItem() {
+    const roll = Math.random();
+    let kind;
+    if (roll < 0.25) kind = 'ammo_rifle';
+    else if (roll < 0.40) kind = 'ammo_pistol';
+    else if (roll < 0.55) kind = 'med';
+    else if (roll < 0.70) kind = 'food';
+    else if (roll < 0.80) kind = 'water_bottle';
+    else if (roll < 0.88) kind = 'rifle';
+    else if (roll < 0.93) kind = 'pistol';
+    else if (roll < 0.96) kind = 'knife';
+    else if (roll < 0.98) kind = 'backpack';
+    else kind = 'clothing';
+
+    let x, z, tries = 0;
+    do {
+        x = (Math.random() - 0.5) * 130;
+        z = (Math.random() - 0.5) * 130;
+        tries++;
+    } while (tries < 40 && isBlocked(x, z, 1.5));
+
+    spawnWorldItemAt(kind, x, z);
+}
+
+function updateWorldItems(delta, now) {
+    const time = Date.now();
+    for (let i = worldItems.length - 1; i >= 0; i--) {
+        const it = worldItems[i];
+        if (it.despawnAt && time > it.despawnAt) {
+            scene.remove(it.mesh);
+            it.mesh.traverse(o => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
+            worldItems.splice(i, 1);
+            continue;
+        }
+        it.inner.rotation.y += delta * 1.2;
+        it.inner.position.y = it.baseY + Math.sin(now * 0.002 + it.phase) * 0.09;
+    }
+}
+
+function findTargetedPickup() {
+    if (isPointerLocked && !inventoryOpen && !isPaused) {
+        const dir = new THREE.Vector3();
+        camera.getWorldDirection(dir);
+        raycaster.set(camera.position, dir);
+        raycaster.far = 5.5;
+        const holders = worldItems.map(w => w.mesh);
+        const hits = raycaster.intersectObjects(holders, true);
+        if (hits.length) {
+            let obj = hits[0].object;
+            while (obj) {
+                for (const w of worldItems) if (w.mesh === obj) return w;
+                obj = obj.parent;
+            }
+        }
+    }
+    let closest = null, closestDist = 2.5;
+    for (const w of worldItems) {
+        const d = Math.hypot(player.position.x - w.mesh.position.x, player.position.z - w.mesh.position.z);
+        if (d < closestDist) { closestDist = d; closest = w; }
+    }
+    return closest;
+}
+
+function tryPickup() {
+    if (inventoryOpen || gameOver || isPaused) return;
+    const closest = findTargetedPickup();
+    if (!closest) return;
+
+    let item = null;
+    switch (closest.kind) {
+        case 'ammo_rifle': item = createItem('ammo', 'rifle'); break;
+        case 'ammo_pistol': item = createItem('ammo', 'pistol'); break;
+        case 'med': item = createItem('med'); break;
+        case 'food': item = createItem('food'); break;
+        case 'water_bottle': item = createItem('water_bottle'); break;
+        case 'rifle': item = createItem('weapon', 'rifle'); break;
+        case 'pistol': item = createItem('weapon', 'pistol'); break;
+        case 'knife': item = createItem('weapon', 'knife'); break;
+        case 'backpack': item = createItem('backpack'); break;
+        case 'clothing': item = createItem('clothing'); break;
+    }
+    if (!item) return;
+
+    /* FIX: preserve mag count for weapons and rounds for ammo */
+    if (item.type === 'weapon' && closest.savedMag !== undefined) {
+        item.mag = closest.savedMag;
+    }
+    if (item.type === 'ammo' && closest.savedRounds !== undefined) {
+        item.rounds = closest.savedRounds;
+    }
+
+    if (item.type === 'weapon') {
+        const sub = WEAPONS[item.subtype].subtype;
+        const prefSlot = sub === 'heavy' ? 0 : 1;
+        if (!hotbar[prefSlot]) {
+            hotbar[prefSlot] = item;
+            selectedSlot = prefSlot;
+            toast(`Equipped ${item.name}`);
+            scene.remove(closest.mesh);
+            worldItems.splice(worldItems.indexOf(closest), 1);
+            buildInventoryUI(); buildHotbarUI(); buildQuickHotbarUI();
+            updateViewmodel(); updateHUD();
+            return;
+        }
+    }
+    if (item.type === 'backpack' && !equippedBackpack) {
+        equippedBackpack = item;
+        toast('Backpack equipped');
+        scene.remove(closest.mesh);
+        worldItems.splice(worldItems.indexOf(closest), 1);
+        buildInventoryUI(); buildHotbarUI(); buildQuickHotbarUI(); updateHUD();
+        return;
+    }
+    if (item.type === 'clothing' && !equippedClothing) {
+        equippedClothing = item;
+        toast('Clothing equipped');
+        scene.remove(closest.mesh);
+        worldItems.splice(worldItems.indexOf(closest), 1);
+        buildInventoryUI(); buildHotbarUI(); buildQuickHotbarUI(); updateHUD();
+        return;
+    }
+    if (!placeInGrid(item)) { toast('Inventory full!'); return; }
+    toast(`Picked up ${item.name}`);
+    scene.remove(closest.mesh);
+    worldItems.splice(worldItems.indexOf(closest), 1);
+    buildInventoryUI(); buildHotbarUI(); buildQuickHotbarUI();
+    updateViewmodel(); updateHUD();
+}
+
+/* ==========================================================================
+   EFFECTS
+   ========================================================================== */
+function spawnTracer(from, to) {
+    const geo = new THREE.BufferGeometry().setFromPoints([from.clone(), to.clone()]);
+    const mat = new THREE.LineBasicMaterial({
+        color: 0xffe066, transparent: true, opacity: 0.9,
+        blending: THREE.AdditiveBlending, depthWrite: false
+    });
+    const line = new THREE.Line(geo, mat);
+    scene.add(line);
+    effects.push({ obj: line, life: 0.07, maxLife: 0.07, type: 'line' });
+}
+
+function spawnImpact(point) {
+    const geo = new THREE.SphereGeometry(0.09, 6, 6);
+    const mat = new THREE.MeshBasicMaterial({
+        color: 0xffcc66, transparent: true, opacity: 0.9,
+        blending: THREE.AdditiveBlending, depthWrite: false
+    });
+    const m = new THREE.Mesh(geo, mat);
+    m.position.copy(point);
+    scene.add(m);
+    effects.push({ obj: m, life: 0.18, maxLife: 0.18, type: 'puff' });
+}
+
+function spawnBlood(position) {
+    for (let i = 0; i < 10; i++) {
+        const size = 0.07 + Math.random() * 0.10;
+        const geo = new THREE.BoxGeometry(size, size, size);
+        const mat = new THREE.MeshBasicMaterial({ color: 0x8a1111 });
+        const m = new THREE.Mesh(geo, mat);
+        m.position.copy(position);
+        m.position.x += (Math.random() - 0.5) * 0.4;
+        m.position.z += (Math.random() - 0.5) * 0.4;
+        m.position.y += (Math.random() - 0.5) * 0.4;
+        scene.add(m);
+        const life = 0.7 + Math.random() * 0.4;
+        effects.push({
+            obj: m, life, maxLife: life, type: 'blood',
+            vel: new THREE.Vector3(
+                (Math.random() - 0.5) * 5,
+                Math.random() * 4 + 2,
+                (Math.random() - 0.5) * 5
+            )
+        });
+    }
+}
+
+function spawnDirtBurst(position) {
+    for (let i = 0; i < 14; i++) {
+        const size = 0.10 + Math.random() * 0.14;
+        const geo = new THREE.BoxGeometry(size, size, size);
+        const mat = new THREE.MeshBasicMaterial({ color: 0x5a4a2a });
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(
+            position.x + (Math.random() - 0.5) * 0.6,
+            0.1,
+            position.z + (Math.random() - 0.5) * 0.6
+        );
+        scene.add(m);
+        const life = 0.8 + Math.random() * 0.4;
+        effects.push({
+            obj: m, life, maxLife: life, type: 'dirt',
+            vel: new THREE.Vector3(
+                (Math.random() - 0.5) * 3.5,
+                Math.random() * 3 + 1.5,
+                (Math.random() - 0.5) * 3.5
+            )
+        });
+    }
+}
+
+function updateEffects(delta) {
+    for (let i = effects.length - 1; i >= 0; i--) {
+        const e = effects[i];
+        e.life -= delta;
+        if (e.life <= 0) {
+            scene.remove(e.obj);
+            if (e.obj.geometry) e.obj.geometry.dispose();
+            if (e.obj.material) e.obj.material.dispose();
+            effects.splice(i, 1); continue;
+        }
+        const t = e.life / e.maxLife;
+
+        if (e.type === 'spit') {
+            /* Projectile flight + collision */
+            e.obj.position.addScaledVector(e.vel, delta);
+            e.vel.y -= 2 * delta; /* slight gravity */
+            /* Hit player? */
+            const dx = e.obj.position.x - player.position.x;
+            const dz = e.obj.position.z - player.position.z;
+            const dy = e.obj.position.y - (player.position.y + 1.2);
+            if (Math.hypot(dx, dy, dz) < 1.0) {
+                damagePlayer(6);
+                scene.remove(e.obj);
+                if (e.obj.geometry) e.obj.geometry.dispose();
+                if (e.obj.material) e.obj.material.dispose();
+                effects.splice(i, 1);
+                continue;
+            }
+            if (e.obj.position.y < 0.1) {
+                scene.remove(e.obj);
+                if (e.obj.geometry) e.obj.geometry.dispose();
+                if (e.obj.material) e.obj.material.dispose();
+                effects.splice(i, 1);
+                continue;
+            }
+        } else if (e.type === 'blood') {
+            e.vel.y -= 18 * delta;
+            e.obj.position.addScaledVector(e.vel, delta);
+            if (e.obj.position.y < 0.05) {
+                e.obj.position.y = 0.05;
+                e.vel.y *= -0.3; e.vel.x *= 0.6; e.vel.z *= 0.6;
+            }
+            e.obj.scale.setScalar(Math.max(0.1, t));
+        } else if (e.type === 'dirt') {
+            e.vel.y -= 15 * delta;
+            e.obj.position.addScaledVector(e.vel, delta);
+            if (e.obj.position.y < 0.05) {
+                e.obj.position.y = 0.05;
+                e.vel.set(0, 0, 0);
+            }
+            e.obj.scale.setScalar(Math.max(0.1, t));
+        } else {
+            e.obj.material.opacity = t;
+            if (e.type === 'puff') e.obj.scale.setScalar(1 + (1 - t) * 2.5);
+        }
+    }
+}
+
+/* ==========================================================================
+   AUDIO
+   ========================================================================== */
+function ensureAudio() {
+    if (!audioCtx) {
+        try {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (AC) audioCtx = new AC();
+        } catch (e) { audioCtx = null; }
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+}
+
+function makeShotBuffer(duration, decay) {
+    const len = Math.floor(audioCtx.sampleRate * duration);
+    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+    return buf;
+}
+
+function getShotBuffer(type) {
+    if (!audioCtx) return null;
+    if (type === 'rifle') { if (!shotBufRifle) shotBufRifle = makeShotBuffer(0.13, 4); return shotBufRifle; }
+    if (type === 'pistol') { if (!shotBufPistol) shotBufPistol = makeShotBuffer(0.08, 6); return shotBufPistol; }
+    return null;
+}
+
+function playShot(type) {
+    if (!audioCtx) return;
+    if (type === 'melee') {
+        const t = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(180, t);
+        osc.frequency.exponentialRampToValueAtTime(60, t + 0.12);
+        gain.gain.setValueAtTime(0.12, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(t); osc.stop(t + 0.14);
+        return;
+    }
+    const buf = getShotBuffer(type);
+    if (!buf) return;
+    const t = audioCtx.currentTime;
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf;
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = type === 'rifle' ? 2200 : 3500;
+    const gain = audioCtx.createGain();
+    gain.gain.setValueAtTime(type === 'rifle' ? 0.30 : 0.22, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + buf.duration);
+    src.connect(filter); filter.connect(gain); gain.connect(audioCtx.destination);
+    src.start(t);
+}
+
+function playDryFire() {
+    if (!audioCtx) return;
+    const t = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'square'; osc.frequency.setValueAtTime(900, t);
+    gain.gain.setValueAtTime(0.07, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(t); osc.stop(t + 0.06);
+}
+
+function playReloadClick() {
+    if (!audioCtx) return;
+    const t = audioCtx.currentTime;
+    [0, 0.35].forEach(off => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'square'; osc.frequency.setValueAtTime(320, t + off);
+        gain.gain.setValueAtTime(0.0001, t + off);
+        gain.gain.linearRampToValueAtTime(0.06, t + off + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + off + 0.08);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(t + off); osc.stop(t + off + 0.1);
+    });
+}
+
+/* ==========================================================================
+   DAY / NIGHT
+   ========================================================================== */
+const dayBg = new THREE.Color(0x9fcee8);
+const duskBg = new THREE.Color(0xff8c42);
+const nightBg = new THREE.Color(0x0a0e20);
+
+function smoothstep(x, min, max) {
+    if (x <= min) return 0;
+    if (x >= max) return 1;
+    const t = (x - min) / (max - min);
+    return t * t * (3 - 2 * t);
+}
+
+function updateDayNight(delta) {
+    timeOfDay = (timeOfDay + delta / DAY_LENGTH) % 1;
+    const sunAngle = (timeOfDay - 0.25) * Math.PI * 2;
+    const sunHeight = Math.sin(sunAngle);
+    const dayFactor = smoothstep(sunHeight, -0.25, 0.25);
+    sunLight.position.set(Math.cos(sunAngle) * 80, Math.max(-20, sunHeight * 100), 30);
+    let bg;
+    if (dayFactor < 0.5) bg = nightBg.clone().lerp(duskBg, dayFactor * 2);
+    else bg = duskBg.clone().lerp(dayBg, (dayFactor - 0.5) * 2);
+    scene.background.copy(bg);
+    scene.fog.color.copy(bg);
+    sunLight.intensity = 0.15 + dayFactor * 0.80;
+    ambientLight.intensity = 0.20 + dayFactor * 0.50;
+    hemiLight.intensity = 0.15 + dayFactor * 0.65;
+    return dayFactor;
+}
+
+/* ==========================================================================
+   SAVE / LOAD
+   ========================================================================== */
+function saveGame() {
+    if (gameOver) return;
+    try {
+        const data = {
+            timeOfDay, nextItemId, yaw, pitch,
+            currentWave, waveStartTime,
+            player: {
+                health: player.health, food: player.food,
+                water: player.water, stamina: player.stamina,
+                position: { x: player.position.x, y: player.position.y, z: player.position.z },
+                kills: player.kills,
+                survivedSeconds: player.survivedSeconds
+            },
+            inventory: inventoryItems.map(i => ({ ...i })),
+            hotbar: hotbar.map(i => i ? { ...i } : null),
+            equippedBackpack: equippedBackpack ? { ...equippedBackpack } : null,
+            equippedClothing: equippedClothing ? { ...equippedClothing } : null,
+            selectedSlot,
+            zombies: zombies.filter(z => !z.dead).map(z => ({
+                type: z.type,
+                x: z.group.position.x, z: z.group.position.z,
+                hp: z.hp, speed: z.speed, damage: z.damage, walkPhase: z.walkPhase
+            })),
+            trees: obstacles.map(o => ({ x: o.x, z: o.z })),
+            worldItems: worldItems.map(w => ({
+                kind: w.kind,
+                x: w.mesh.position.x,
+                z: w.mesh.position.z,
+                despawnAt: w.despawnAt,
+                mag: w.savedMag,
+                rounds: w.savedRounds
+            }))
+        };
+        localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+    } catch (e) { console.warn('Save failed', e); }
+}
+
+function loadGame() {
+    let raw = null;
+    try { raw = localStorage.getItem(SAVE_KEY); } catch (e) {}
+    if (!raw) return { treePositions: null };
+
+    try {
+        const data = JSON.parse(raw);
+        inventoryItems.length = 0;
+        (data.inventory || []).forEach(i => inventoryItems.push({ ...i }));
+        for (let i = 0; i < HOTBAR_SIZE; i++)
+            hotbar[i] = data.hotbar && data.hotbar[i] ? { ...data.hotbar[i] } : null;
+        equippedBackpack = data.equippedBackpack ? { ...data.equippedBackpack } : null;
+        equippedClothing = data.equippedClothing ? { ...data.equippedClothing } : null;
+        selectedSlot = data.selectedSlot || 0;
+        nextItemId = data.nextItemId || 1;
+        timeOfDay = typeof data.timeOfDay === 'number' ? data.timeOfDay : 0.30;
+        yaw = typeof data.yaw === 'number' ? data.yaw : 0;
+        pitch = typeof data.pitch === 'number' ? data.pitch : 0;
+        currentWave = data.currentWave || 1;
+
+        if (data.player) {
+            player.health = data.player.health;
+            player.food = data.player.food;
+            player.water = data.player.water;
+            player.stamina = data.player.stamina;
+            if (data.player.position) player.position.set(
+                data.player.position.x, data.player.position.y || 0, data.player.position.z);
+            player.kills = data.player.kills || 0;
+            /* FIX: use survivedSeconds so closing browser doesn't inflate score */
+            player.survivedSeconds = data.player.survivedSeconds || 0;
+        }
+
+        return {
+            treePositions: data.trees || null,
+            zombieData: data.zombies || null,
+            itemData: data.worldItems || null
+        };
+    } catch (e) {
+        console.warn('Load failed', e);
+        return { treePositions: null };
+    }
+}
+
+/* ==========================================================================
+   MAIN LOOP
+   ========================================================================== */
+let lastTickTime = performance.now();
+
+function animate() {
+    requestAnimationFrame(animate);
+    const delta = Math.min(clock.getDelta(), 0.1);
+    const now = performance.now();
+
+    let dayFactor = 0.5;
+    if (!isPaused && !gameOver) {
+        dayFactor = updateDayNight(delta);
+        /* FIX: accumulate survived time only while playing (not paused, not tabbed out) */
+        if (!document.hidden) {
+            player.survivedSeconds += delta;
+        }
+    }
+
+    const eyeH = player.crouching ? CROUCH_HEIGHT : EYE_HEIGHT;
+    camera.position.set(
+        player.position.x,
+        player.position.y + eyeH + bobOffset,
+        player.position.z
+    );
+    camera.rotation.set(pitch + recoil, yaw, 0, 'YXZ');
+
+    recoil *= Math.exp(-14 * delta);
+    if (Math.abs(recoil) < 0.0002) recoil = 0;
+
+    if (!gameOver && !isPaused) {
+        /* Wave progression */
+        if (Date.now() - waveStartTime > WAVE_DURATION) {
+            currentWave++;
+            waveStartTime = Date.now();
+            toast(`WAVE ${currentWave}`);
+        }
+
+        if (isPointerLocked && !inventoryOpen) {
+            updatePlayerMovement(delta);
+            if (mouseDown) {
+                const item = hotbar[selectedSlot];
+                if (item && item.type === 'weapon') {
+                    const cfg = WEAPONS[item.subtype];
+                    if (cfg.automatic) tryAttack(now);
+                }
+            }
+        }
+
+        updateZombies(delta, now);
+        updateWorldItems(delta, now);
+        if (player.reloading && now >= player.reloadEnd) finishReload();
+
+        player.food = Math.max(0, player.food - delta * 0.06);
+        player.water = Math.max(0, player.water - delta * 0.09);
+        if (player.food <= 0 || player.water <= 0) {
+            player.health = Math.max(0, player.health - delta * 1.2);
+            if (player.health <= 0 && !gameOver) triggerDeath();
+        }
+
+        if (isPointerLocked && !inventoryOpen) {
+            const target = findTargetedPickup();
+            el.prompt.style.display = target ? 'block' : 'none';
+        } else el.prompt.style.display = 'none';
+
+        /* Spawning - wave + night matters */
+        const baseCap = 6 + currentWave * 2;
+        const nightBonus = Math.round((1 - dayFactor) * (8 + currentWave));
+        const spawnCap = baseCap + nightBonus;
+        const spawnRate = (0.08 + (1 - dayFactor) * 0.5 + currentWave * 0.02) * delta;
+        if (zombies.length < spawnCap && Math.random() < spawnRate) spawnZombie();
+
+        if (now > nextItemSpawnTime && worldItems.length < 50) {
+            nextItemSpawnTime = now + 25000 + Math.random() * 35000;
+            spawnWorldItem();
+        }
+
+        updateHUD();
+    } else if (gameOver) {
+        el.prompt.style.display = 'none';
+    } else if (isPaused) {
+        el.prompt.style.display = 'none';
+    }
+
+    updateEffects(delta);
+
+    if (damageFlash > 0) {
+        damageFlash = Math.max(0, damageFlash - delta * 2.2);
+        el.vignette.style.opacity = damageFlash * 0.9;
+    } else if (el.vignette.style.opacity !== '0') el.vignette.style.opacity = '0';
+
+    if (currentViewmodel && currentViewmodel.visible) {
+        const item = hotbar[selectedSlot];
+        if (item && item.type === 'weapon') {
+            const cfg = WEAPONS[item.subtype];
+            const isHeavy = cfg.subtype === 'heavy';
+            const baseY = isHeavy ? -0.19 : -0.16;
+            const baseZ = isHeavy ? -0.62 : -0.50;
+            const reloadRotX = isHeavy ? -0.55 : -0.45;
+            const targetY = player.reloading ? baseY - 0.10 : baseY;
+            const targetZ = player.reloading ? baseZ - 0.08 : baseZ;
+            const targetRotX = player.reloading ? reloadRotX : 0;
+            const k = 1 - Math.exp(-16 * delta);
+            currentViewmodel.position.y += (targetY - currentViewmodel.position.y) * k;
+            currentViewmodel.position.z += (targetZ - currentViewmodel.position.z) * k;
+            currentViewmodel.rotation.x += (targetRotX - currentViewmodel.rotation.x) * k;
+        }
+    }
+
+    if (currentIsHands && viewHands) {
+        if (viewHands.userData.punchT > 0) {
+            viewHands.userData.punchT = Math.max(0, viewHands.userData.punchT - delta);
+            const t = viewHands.userData.punchT / 0.18;
+            const push = Math.sin(t * Math.PI) * 0.18;
+            viewHands.userData.rightForearm.position.z = -0.41 - push;
+            viewHands.userData.rightFist.position.z = -0.55 - push;
+        } else {
+            const k = 1 - Math.exp(-18 * delta);
+            viewHands.userData.rightForearm.position.z += (-0.41 - viewHands.userData.rightForearm.position.z) * k;
+            viewHands.userData.rightFist.position.z += (-0.55 - viewHands.userData.rightFist.position.z) * k;
+        }
+    }
+
+    if (player.reloading) {
+        const item = hotbar[selectedSlot];
+        if (item && item.type === 'weapon') {
+            const cfg = WEAPONS[item.subtype];
+            const left = Math.max(0, player.reloadEnd - now);
+            el.reloadBar.style.width = ((1 - left / cfg.reloadTime) * 100) + '%';
+        }
+    }
+
+    renderer.render(scene, camera);
+
+    if ((currentViewmodel && currentViewmodel.visible) || (currentIsHands && viewHands) ||
+        (viewBean && viewBean.visible) || (viewWater && viewWater.visible) || (viewBandage && viewBandage.visible)) {
+        renderer.autoClear = false;
+        renderer.clearDepth();
+        renderer.render(viewScene, viewCamera);
+        renderer.autoClear = true;
+    }
+}
+
+init();
+animate();
+</script>
+</body>
+</html>
